@@ -88,7 +88,7 @@ npx impeccable detect web/src     # בדיקת עיצוב
 
 ## פריסה לאוויר
 
-הענף `main` הוא מה שבאוויר: Supabase למסד הנתונים ו־Cloudflare Pages לאתר. ההוראות המלאות, צעד אחר צעד, נמצאות ב־[docs/deploy.md](docs/deploy.md).
+הענף `main` הוא מה שבאוויר: Supabase למסד הנתונים ו־Cloudflare Pages לאתר. כל מיזוג ל־`main` מעלה הכל לבד: מיגרציות, פונקציות בשרת ואתר (ה־workflow `deploy`). ההוראות המלאות, צעד אחר צעד, נמצאות ב־[docs/deploy.md](docs/deploy.md).
 
 ## מה עוד לא נעשה
 

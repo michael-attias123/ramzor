@@ -4,7 +4,12 @@
 - **Supabase:** מסד הנתונים וההתחברות. פרויקט שני בחשבון החינמי.
 - **Cloudflare Pages:** האתר עצמו. חינמי.
 
-הענף `main` הוא מה שבאוויר. כל push אליו בונה את האתר מחדש ב-Cloudflare, ואם השתנו מיגרציות, ה-workflow `deploy-db` מריץ אותן על מסד הנתונים (אחרי שבדיקות המסד עוברות). שיפורים נעשים בענף נפרד ונכנסים ל-`main` ב-PR.
+הענף `main` הוא מה שבאוויר. כל מיזוג אליו מריץ את ה-workflow `deploy`, שמעלה הכל לאוויר לפי הסדר:
+1. בדיקות המסד, ואז המיגרציות;
+2. הפונקציות בשרת (Edge Functions);
+3. בניית האתר ב-Cloudflare, דרך deploy hook.
+
+שיפורים נעשים בענף נפרד ונכנסים ל-`main` ב-PR. אפשר גם להריץ את הכל ידנית: `gh workflow run deploy.yml --ref main`.
 
 צריך לעשות את השלבים האלה פעם אחת, לפי הסדר.
 
@@ -35,9 +40,9 @@
    להדביק את ה-URI כשמתבקשים. הוא לא מוצג על המסך.
 3. להריץ את המיגרציות בפעם הראשונה:
    ```powershell
-   gh workflow run deploy-db.yml --repo michael-attias123/ramzor --ref main
+   gh workflow run deploy.yml --repo michael-attias123/ramzor --ref main
    ```
-   ולוודא שהריצה ירוקה: `gh run list --repo michael-attias123/ramzor --workflow deploy-db.yml --limit 1`.
+   ולוודא שהריצה ירוקה: `gh run list --repo michael-attias123/ramzor --workflow deploy.yml --limit 1`.
 
 ## 4. המפתחות הציבוריים של האתר
 
@@ -64,6 +69,12 @@
 5. **Save and Deploy.** בסוף מקבלים כתובת כמו `https://ramzor-xxx.pages.dev`.
 6. אחרי הפריסה: **Settings → Builds → Preview deployments → None**. כך ענפים אחרים לא נבנים לכתובות תצוגה מקדימה.
 7. לחזור לשלב 2.2 ולכתוב את הכתובת הזו ב-Site URL.
+8. **Deploy hook** (כדי שכל מיזוג יבנה את האתר; החיבור הרגיל ל-GitHub לא תמיד מגיב):
+   - **Settings → Builds → Deploy hooks → Add deploy hook**, שם `github-main`, ענף `main`;
+   - להעתיק את הכתובת ולשמור אותה כ-secret בסביבה `production` (מדביקים כשמתבקשים, והיא לא מוצגת):
+     ```powershell
+     gh secret set CLOUDFLARE_DEPLOY_HOOK --env production --repo michael-attias123/ramzor
+     ```
 
 ## 6. המורה הראשון
 
@@ -89,10 +100,13 @@
   ```powershell
   npx supabase functions deploy admin-users --project-ref <project-ref> --use-api
   ```
-- **פריסה אוטומטית:** ה-workflow `deploy-functions` פורס אותה בכל מיזוג ל-`main` שמשנה את `supabase/functions`. הוא צריך שני secrets בסביבה `production` ב-GitHub:
-  - `SUPABASE_ACCESS_TOKEN`: טוקן מ-**supabase.com → Account → Access Tokens**. כדאי לתת לו שם כמו `ramzor-deploy`;
-  - `SUPABASE_PROJECT_REF`: ה-project ref.
-  בלי שני ה-secrets ה-workflow נעצר עם הודעה, והפריסה נעשית ידנית.
+- **פריסה אוטומטית:** ה-workflow `deploy` פורס אותה בכל מיזוג ל-`main`. הוא צריך secret אחד בסביבה `production`:
+  1. ליצור טוקן ב-**supabase.com → Account → Access Tokens**. כדאי לתת לו שם כמו `ramzor-deploy`;
+  2. לשמור אותו (מדביקים כשמתבקשים):
+     ```powershell
+     gh secret set SUPABASE_ACCESS_TOKEN --env production --repo michael-attias123/ramzor
+     ```
+  בלי הטוקן השלב הזה מדולג עם אזהרה, והשאר נפרס כרגיל.
 
 ## אחרי זה
 
