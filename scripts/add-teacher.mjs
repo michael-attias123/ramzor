@@ -30,8 +30,22 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
   exit(1)
 }
 
-/** Same rule as the login screen: a name without "@" becomes <name>@ramzor.local. */
-const email = username.includes('@') ? username.toLowerCase() : `${username.toLowerCase()}@ramzor.local`
+/**
+ * Same rule as toLoginEmail on the login screen (keep them in step): English
+ * letters become <name>@ramzor.local; any other name (e.g. Hebrew) becomes
+ * u.<UTF-8 bytes in hex>@ramzor.local, since Supabase refuses other letters.
+ */
+function toLoginEmail(name) {
+  const u = name.trim().normalize('NFC').toLowerCase()
+  if (u.includes('@')) return u
+  if (/^[a-z0-9._-]+$/.test(u)) return `${u}@ramzor.local`
+  return `u.${Buffer.from(u, 'utf8').toString('hex')}@ramzor.local`
+}
+const email = toLoginEmail(username)
+if (email.split('@')[0].length > 64) {
+  console.error('שם המשתמש ארוך מדי. בחרו שם קצר יותר.')
+  exit(1)
+}
 
 function askHidden(prompt) {
   return new Promise((resolve) => {
