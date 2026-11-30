@@ -4,6 +4,7 @@ import { addDays, weekStart } from '@/lib/dates'
 import { absences } from '@/lib/absence'
 import { isClassTeacher } from './client'
 import { currentUserId, db, uuid } from './store'
+import { DEFAULT_SETTINGS } from './seed'
 
 class PgError extends Error {
   constructor(message: string, public code: string) {
@@ -170,8 +171,71 @@ export function studentAbsences(args: Record<string, unknown>): { day: string; l
   return days.map((day) => ({ day, lessons: missed.on(studentId, day).length })).filter((r) => r.lessons > 0)
 }
 
+/** public.is_admin() */
+export function isAdmin(): boolean {
+  return db.app_admins.some((a) => a.user_id === currentUserId())
+}
+
+function managersOnly() {
+  if (!isAdmin()) throw new PgError('managers only', '42501')
+}
+
+/** public.add_class_teacher(): the class by name, created if new. */
+export function addClassTeacher(userId: string, className: string): string {
+  const name = className.trim()
+  if (name.length < 1 || name.length > 40) throw new PgError('class name must be 1 to 40 characters', '22023')
+  if (!db.users.some((u) => u.id === userId)) throw new PgError('no such user', 'P0002')
+  let cls = db.classes.find((c) => c.name.trim() === name)
+  if (!cls) {
+    cls = { id: uuid(), name, created_at: new Date().toISOString() }
+    db.classes.push(cls)
+    db.class_settings.push({ class_id: cls.id, ...DEFAULT_SETTINGS })
+  }
+  if (!db.class_teachers.some((t) => t.class_id === cls.id && t.user_id === userId)) {
+    db.class_teachers.push({ class_id: cls.id, user_id: userId })
+  }
+  return cls.id
+}
+
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'he')
+
+export function adminListUsers() {
+  managersOnly()
+  return db.users
+    .map((u) => ({
+      user_id: u.id,
+      username: u.username,
+      is_admin: db.app_admins.some((a) => a.user_id === u.id),
+      last_sign_in_at: u.last_sign_in_at,
+      classes: db.class_teachers
+        .filter((t) => t.user_id === u.id)
+        .map((t) => db.classes.find((c) => c.id === t.class_id))
+        .filter(Boolean)
+        .map((c) => ({ id: c!.id, name: c!.name }))
+        .sort(byName),
+    }))
+    .sort((a, b) => a.username.localeCompare(b.username, 'he'))
+}
+
+export function adminListClasses() {
+  managersOnly()
+  return db.classes.map((c) => ({ id: c.id, name: c.name })).sort(byName)
+}
+
 export const RPCS: Record<string, (args: Record<string, unknown>) => unknown> = {
   student_absences: studentAbsences,
+  is_admin: isAdmin,
+  admin_list_users: adminListUsers,
+  admin_list_classes: adminListClasses,
+  admin_grant_class: (args) => {
+    managersOnly()
+    return addClassTeacher(args.p_user_id as string, args.p_class_name as string)
+  },
+  admin_revoke_class: (args) => {
+    managersOnly()
+    db.class_teachers = db.class_teachers.filter((t) => !(t.user_id === args.p_user_id && t.class_id === args.p_class_id))
+    return null
+  },
   import_week: importWeek,
   set_mark: setMark,
   set_day_color: setDayColor,

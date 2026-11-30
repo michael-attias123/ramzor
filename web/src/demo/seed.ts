@@ -6,9 +6,22 @@ import type { Db, Row } from './store'
 
 export const DEMO_TEACHER = '00000000-0000-4000-8000-00000000d3e0'
 export const DEMO_CLASS = '00000000-0000-4000-8000-0000000c1a55'
+/** A second invented user of the sample class, to show that a class's users share its data. */
+export const DEMO_COLLEAGUE = '00000000-0000-4000-8000-0000000c0a11'
+
+/** auth.users and app_admins of the demo: its one signed-in user is a manager. */
+export function demoUsers(): Pick<Db, 'users' | 'app_admins'> {
+  return {
+    users: [
+      { id: DEMO_TEACHER, username: 'מורה', last_sign_in_at: new Date().toISOString() },
+      { id: DEMO_COLLEAGUE, username: 'דנה', last_sign_in_at: null },
+    ],
+    app_admins: [{ user_id: DEMO_TEACHER }],
+  }
+}
 
 /** The column defaults of class_settings. */
-const DEFAULT_SETTINGS = {
+export const DEFAULT_SETTINGS = {
   red_min_red: 3,
   yellow_min_red: 1,
   yellow_min_yellow: 2,
@@ -96,13 +109,14 @@ export function createSeed(): Db {
   })
   return {
     classes: [{ id: DEMO_CLASS, name: 'ח1', created_at: '2026-09-01T08:00:00Z' }],
-    class_teachers: [{ class_id: DEMO_CLASS, user_id: DEMO_TEACHER }],
+    class_teachers: [{ class_id: DEMO_CLASS, user_id: DEMO_TEACHER }, { class_id: DEMO_CLASS, user_id: DEMO_COLLEAGUE }],
     class_settings: [{ class_id: DEMO_CLASS, ...DEFAULT_SETTINGS }],
     students,
     weeks,
     week_students,
     marks,
     day_colors: [],
+    ...demoUsers(),
   }
 }
 
@@ -118,5 +132,6 @@ export function createEmptyClass(name: string): Db {
     week_students: [],
     marks: [],
     day_colors: [],
+    ...demoUsers(),
   }
 }

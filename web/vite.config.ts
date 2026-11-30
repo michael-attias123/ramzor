@@ -12,6 +12,16 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), tailwindcss()],
     // supabase-js alone is most of the main chunk; one ~165 kB gzip bundle is fine for this app.
     build: { chunkSizeWarningLimit: 700 },
+    // The username rules shared with the Edge Function and scripts
+    // (supabase/functions/_shared) sit outside web/; the dev server may read that folder only.
+    server: {
+      fs: {
+        allow: [
+          fileURLToPath(new URL('.', import.meta.url)),
+          fileURLToPath(new URL('../supabase/functions/_shared', import.meta.url)),
+        ],
+      },
+    },
     resolve: {
       alias: [
         ...(demo

@@ -363,4 +363,121 @@ end;
 $$;
 reset role;
 
+-- Managers and class access -------------------------------------------------------
+-- Teacher C has a Hebrew username (u.<hex> address), as the app creates them.
+insert into auth.users (id, email) values
+  ('00000000-0000-0000-0000-00000000000c', 'u.d799d794d79cd799@ramzor.local');
+do $$
+begin
+  assert not has_function_privilege('anon', 'public.admin_list_users()', 'execute'), 'anon can list users';
+  assert not has_function_privilege('anon', 'public.admin_grant_class(uuid, text)', 'execute'), 'anon can grant classes';
+  assert not has_function_privilege('authenticated', 'public.add_class_teacher(uuid, text)', 'execute'),
+    'any user can give themselves a class';
+  assert not has_function_privilege('authenticated', 'public.username_of(text, jsonb)', 'execute'), 'username_of is exposed';
+  assert not has_table_privilege('authenticated', 'public.app_admins', 'insert'), 'users can make themselves managers';
+end;
+$$;
+
+set role authenticated;
+select public.test_login('00000000-0000-0000-0000-00000000000a');
+do $$
+begin
+  assert not public.is_admin(), 'teacher A is a manager before being made one';
+  begin
+    perform public.admin_list_users();
+    raise exception 'a non-manager listed the users';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.admin_grant_class('00000000-0000-0000-0000-00000000000a', 'יב1');
+    raise exception 'a non-manager gave themselves a class';
+  exception when insufficient_privilege then null;
+  end;
+end;
+$$;
+
+reset role;
+insert into public.app_admins (user_id) values ('00000000-0000-0000-0000-00000000000a');
+set role authenticated;
+select public.test_login('00000000-0000-0000-0000-00000000000a');
+do $$
+declare
+  v_class uuid;
+begin
+  assert public.is_admin(), 'teacher A is not a manager';
+  assert (select username from public.admin_list_users() where user_id = '00000000-0000-0000-0000-00000000000c') = 'יהלי',
+    'Hebrew username not read back from the address';
+  assert (select username from public.admin_list_users() where user_id = '00000000-0000-0000-0000-00000000000a') = 'teacher-a',
+    'English username not read back from the address';
+  assert (select l.is_admin from public.admin_list_users() l where l.user_id = '00000000-0000-0000-0000-00000000000a'),
+    'manager not marked in the list';
+  assert (select count(*) from public.admin_list_classes()) = 2, 'a manager does not see every class';
+
+  -- Giving C the class A teaches, by name (spaces around it are ignored).
+  v_class := public.admin_grant_class('00000000-0000-0000-0000-00000000000c', ' יא2 ');
+  assert v_class = '00000000-0000-0000-0000-0000000000a1', 'granting an existing class created another one';
+  perform public.admin_grant_class('00000000-0000-0000-0000-00000000000c', 'יא2');
+  assert (select l.classes from public.admin_list_users() l where l.user_id = '00000000-0000-0000-0000-00000000000c')
+    = '[{"id": "00000000-0000-0000-0000-0000000000a1", "name": "יא2"}]'::jsonb, 'granting twice, or the list misses the class';
+
+  -- A new class name creates the class with its settings.
+  v_class := public.admin_grant_class('00000000-0000-0000-0000-00000000000c', 'ט3');
+  assert (select count(*) from public.admin_list_classes()) = 3, 'new class not created';
+  begin
+    perform public.admin_grant_class('00000000-0000-0000-0000-00000000000c', '   ');
+    raise exception 'empty class name accepted';
+  exception when invalid_parameter_value then null;
+  end;
+end;
+$$;
+
+-- Two users of the same class see the same data and edit it together.
+select count(*) as a_marks from public.marks \gset
+select count(*) as a_students from public.students \gset
+select count(*) as a_day_colors from public.day_colors \gset
+select set_config('test.a_marks', :'a_marks', false), set_config('test.a_students', :'a_students', false),
+       set_config('test.a_day_colors', :'a_day_colors', false);
+select public.test_login('00000000-0000-0000-0000-00000000000c');
+do $$
+begin
+  assert current_setting('test.a_marks')::int > 0, 'nothing to compare';
+  assert not public.is_admin(), 'C became a manager';
+  assert (select count(*) from public.marks) = current_setting('test.a_marks')::int,
+    'C sees other marks than A in the same class';
+  assert (select count(*) from public.students) = current_setting('test.a_students')::int,
+    'C sees other students than A in the same class';
+  assert (select count(*) from public.day_colors) = current_setting('test.a_day_colors')::int, 'C sees other day colors';
+  assert exists (select 1 from public.class_settings where class_id = '00000000-0000-0000-0000-0000000000a1'),
+    'C does not see the class settings';
+  assert not exists (select 1 from public.classes where id = '00000000-0000-0000-0000-0000000000b1'), 'C sees class B';
+  perform public.set_mark('00000000-0000-0000-0000-0000000000a1', current_setting('test.dana')::uuid, '2026-12-03', 7, 'green');
+end;
+$$;
+select public.test_login('00000000-0000-0000-0000-00000000000a');
+do $$
+begin
+  assert exists (select 1 from public.marks where student_id = current_setting('test.dana')::uuid
+                 and day = '2026-12-03' and lesson = 7 and color = 'green'), 'A does not see the mark C made';
+  perform public.admin_revoke_class('00000000-0000-0000-0000-00000000000c', '00000000-0000-0000-0000-0000000000a1');
+end;
+$$;
+select public.test_login('00000000-0000-0000-0000-00000000000c');
+do $$
+begin
+  assert (select count(*) from public.marks) = 0, 'C still sees class A after losing access';
+  assert (select count(*) from public.classes) = 1, 'C lost the other class too';
+end;
+$$;
+
+reset role;
+do $$
+begin
+  begin
+    insert into public.classes (name) values ('יא2 ');
+    raise exception 'a second class with the same name was created';
+  exception when unique_violation then null;
+  end;
+end;
+$$;
+
 \echo 'db_test: all checks passed'

@@ -1,7 +1,8 @@
 // A small stand-in for the supabase-js client (after house-manager's
 // demo/client.ts): just the query-builder, rpc and auth calls this app makes,
 // over the in-memory tables, with the same row-level security as the SQL.
-import { RPCS } from './rpc'
+import { addClassTeacher, isAdmin, RPCS } from './rpc'
+import { MIN_PASSWORD, usernameProblem } from '../../../supabase/functions/_shared/login.mjs'
 import { DEMO_TEACHER } from './seed'
 import { currentUserId, db, isSignedIn, primaryKey, save, setSignedIn, withDefaults, type Row } from './store'
 
@@ -15,7 +16,7 @@ export function isClassTeacher(classId: unknown): boolean {
 // Every table: "using (is_class_teacher(class_id)) with check (...)".
 const classOf = (table: string, row: Row) => (table === 'classes' ? row.id : row.class_id)
 // The grants: teachers cannot write classes or class_teachers.
-const READ_ONLY = ['classes', 'class_teachers']
+const READ_ONLY = ['classes', 'class_teachers', 'users', 'app_admins']
 // national_id has no use in the UI; the demo refuses to hand it out, as a reminder.
 const HIDDEN_COLUMNS: Record<string, string[]> = { students: ['national_id'] }
 
@@ -222,6 +223,48 @@ const auth = {
   },
 }
 
+/**
+ * The admin-users Edge Function (supabase/functions/admin-users) over the demo
+ * tables. No password is kept: any password signs in to the demo anyway.
+ */
+function adminUsers(body: Record<string, unknown>): { status: number; error?: string } {
+  if (!isSignedIn()) return { status: 401, error: 'צריך להתחבר מחדש.' }
+  if (!isAdmin()) return { status: 403, error: 'רק מנהלים יכולים לנהל משתמשים.' }
+  const passwordProblem = (p: unknown) =>
+    typeof p !== 'string' || p.length < MIN_PASSWORD ? `הסיסמה צריכה להיות באורך ${MIN_PASSWORD} תווים לפחות.` : null
+  switch (body.action) {
+    case 'create': {
+      const username = String(body.username ?? '').trim().normalize('NFC')
+      const problem = usernameProblem(username) ?? passwordProblem(body.password)
+      if (problem) return { status: 400, error: problem }
+      if (db.users.some((u) => u.username.toLowerCase() === username.toLowerCase())) return { status: 409, error: 'כבר יש משתמש בשם הזה.' }
+      const id = crypto.randomUUID()
+      db.users.push({ id, username, last_sign_in_at: null })
+      try {
+        addClassTeacher(id, String(body.className ?? ''))
+      } catch {
+        db.users = db.users.filter((u) => u.id !== id)
+        return { status: 400, error: 'צריך לבחור כיתה (עד 40 תווים).' }
+      }
+      return { status: 200 }
+    }
+    case 'set_password': {
+      const problem = passwordProblem(body.password)
+      if (problem) return { status: 400, error: problem }
+      return db.users.some((u) => u.id === body.userId) ? { status: 200 } : { status: 404, error: 'המשתמש הזה כבר לא קיים.' }
+    }
+    case 'delete': {
+      if (body.userId === currentUserId()) return { status: 400, error: 'אי אפשר למחוק את המשתמש שאתם מחוברים איתו.' }
+      db.users = db.users.filter((u) => u.id !== body.userId)
+      db.class_teachers = db.class_teachers.filter((t) => t.user_id !== body.userId)
+      db.app_admins = db.app_admins.filter((a) => a.user_id !== body.userId)
+      return { status: 200 }
+    }
+    default:
+      return { status: 400, error: 'בקשה לא תקינה.' }
+  }
+}
+
 export const demoClient = {
   from: (table: string) => new Query(table),
   /** Like supabase-js: awaitable, with .range() for a set-returning function. */
@@ -255,4 +298,17 @@ export const demoClient = {
     return builder
   },
   auth,
+  functions: {
+    async invoke(name: string, { body }: { body: Record<string, unknown> }) {
+      if (name !== 'admin-users') return { data: null, error: { message: `function ${name} not found` } }
+      const { status, error } = adminUsers(body)
+      if (!error) {
+        save()
+        return { data: { ok: true }, error: null }
+      }
+      // Like supabase-js's FunctionsHttpError: the answer is on .context.
+      const context = new Response(JSON.stringify({ error }), { status, headers: { 'Content-Type': 'application/json' } })
+      return { data: null, error: { message: 'Edge Function returned a non-2xx status code', context } }
+    },
+  },
 }
