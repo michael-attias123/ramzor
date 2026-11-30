@@ -1,7 +1,7 @@
 name: deploy-db
 
 # Applies supabase/migrations to the production Supabase project whenever they
-# change on the production branch (and on demand). The same tests as CI's db
+# change on main (and on demand). The same tests as CI's db
 # job run first against a throwaway Postgres, so a migration that fails there
 # never reaches the real database.
 #
@@ -12,7 +12,7 @@ name: deploy-db
 
 on:
   push:
-    branches: [production]
+    branches: [main]
     paths: ['supabase/migrations/**']
   workflow_dispatch:
 

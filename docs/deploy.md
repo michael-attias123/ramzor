@@ -4,7 +4,7 @@
 - **Supabase:** מסד הנתונים וההתחברות. פרויקט שני בחשבון החינמי.
 - **Cloudflare Pages:** האתר עצמו. חינמי.
 
-הענף `production` הוא מה שבאוויר. כל push אליו בונה את האתר מחדש ב-Cloudflare, ואם השתנו מיגרציות, ה-workflow `deploy-db` מריץ אותן על מסד הנתונים (אחרי שבדיקות המסד עוברות). שיפורים נעשים בענף נפרד ונכנסים ל-`production` ב-PR.
+הענף `main` הוא מה שבאוויר. כל push אליו בונה את האתר מחדש ב-Cloudflare, ואם השתנו מיגרציות, ה-workflow `deploy-db` מריץ אותן על מסד הנתונים (אחרי שבדיקות המסד עוברות). שיפורים נעשים בענף נפרד ונכנסים ל-`main` ב-PR.
 
 צריך לעשות את השלבים האלה פעם אחת, לפי הסדר.
 
@@ -35,7 +35,7 @@
    להדביק את ה-URI כשמתבקשים. הוא לא מוצג על המסך.
 3. להריץ את המיגרציות בפעם הראשונה:
    ```powershell
-   gh workflow run deploy-db.yml --repo michael-attias123/ramzor --ref production
+   gh workflow run deploy-db.yml --repo michael-attias123/ramzor --ref main
    ```
    ולוודא שהריצה ירוקה: `gh run list --repo michael-attias123/ramzor --workflow deploy-db.yml --limit 1`.
 
@@ -52,7 +52,7 @@
 1. ב-[dashboard של Cloudflare](https://dash.cloudflare.com): **Workers & Pages → Create → Pages → Connect to Git**.
 2. לתת ל-Cloudflare גישה לריפו `michael-attias123/ramzor` (הוא פרטי) ולבחור אותו.
 3. הגדרות הבנייה:
-   - **Production branch:** `production`
+   - **Production branch:** `main`
    - **Framework preset:** None
    - **Build command:** `pnpm build`
    - **Build output directory:** `dist`
@@ -82,7 +82,7 @@
 
 ## אחרי זה
 
-- **שיפורים:** בענף משלהם, ב-PR אל `production`. מיזוג ה-PR מעלה את הגרסה החדשה לאוויר.
+- **שיפורים:** בענף משלהם, ב-PR אל `main`. מיזוג ה-PR מעלה את הגרסה החדשה לאוויר.
 - **שינוי במסד הנתונים:** מיגרציה חדשה בתיקייה `supabase/migrations`. היא רצה אוטומטית אחרי המיזוג. מיגרציה שכבר רצה לא עורכים: כותבים חדשה.
 - **הפרויקט נרדם:** פרויקט חינמי ב-Supabase מושהה אחרי שבוע בלי שימוש. מחזירים אותו ב-dashboard (**Restore project**). הנתונים נשמרים.
 - **גיבוי:** בתוכנית החינמית אין גיבוי אוטומטי שאפשר לשחזר ממנו. כדאי לייצא מדי פעם: **Database → Backups**, או `pg_dump` עם אותו URI.
