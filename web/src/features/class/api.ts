@@ -35,9 +35,14 @@ export interface RosterRow {
   student_id: string
 }
 
-export async function fetchMyClass(): Promise<ClassRow | null> {
-  const rows = unwrap(await supabase.from('classes').select('id, name').order('name').limit(1)) as ClassRow[]
-  return rows[0] ?? null
+/** The classes the signed-in user can use (RLS: is_class_teacher). */
+export async function fetchMyClasses(): Promise<ClassRow[]> {
+  return unwrap(await supabase.from('classes').select('id, name').order('name')) as ClassRow[]
+}
+
+/** Whether the signed-in user is a manager (public.app_admins). */
+export async function fetchIsAdmin(): Promise<boolean> {
+  return Boolean(unwrap(await supabase.rpc('is_admin')))
 }
 
 type SettingsRow = Thresholds & { day_red_min_red: number; day_yellow_min_red: number; day_yellow_min_yellow: number }

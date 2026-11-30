@@ -73,12 +73,26 @@
    SUPABASE_URL=https://<project-ref>.supabase.co
    SUPABASE_SERVICE_ROLE_KEY=<ה-secret key>
    ```
-3. ליצור מורה וכיתה:
+3. ליצור מורה וכיתה, ולהפוך אותו למנהל:
    ```powershell
    node scripts/add-teacher.mjs dana יא2
+   node scripts/make-admin.mjs dana
    ```
-   הסקריפט מבקש סיסמה (פעמיים, היא לא מוצגת). המורה נכנס עם שם המשתמש `dana`.
-4. אפשר למחוק את `.env.local` כשסיימת, ולהחזיר אותו כשצריך להוסיף מורה.
+   הסקריפט מבקש סיסמה (פעמיים, היא לא מוצגת). נכנסים עם שם המשתמש `dana`.
+4. מכאן המנהל מוסיף משתמשים ונותן להם כיתות מתוך האפליקציה, במסך **משתמשים**. אפשר למחוק את `.env.local`.
+
+## 7. הפונקציה בשרת (admin-users)
+
+יצירת משתמש, שינוי סיסמה ומחיקה במסך **משתמשים** עוברים דרך Edge Function ב-Supabase.
+
+- **פריסה ידנית**, מהמחשב, אחרי `npx supabase login`:
+  ```powershell
+  npx supabase functions deploy admin-users --project-ref <project-ref> --use-api
+  ```
+- **פריסה אוטומטית:** ה-workflow `deploy-functions` פורס אותה בכל מיזוג ל-`main` שמשנה את `supabase/functions`. הוא צריך שני secrets בסביבה `production` ב-GitHub:
+  - `SUPABASE_ACCESS_TOKEN`: טוקן מ-**supabase.com → Account → Access Tokens**. כדאי לתת לו שם כמו `ramzor-deploy`;
+  - `SUPABASE_PROJECT_REF`: ה-project ref.
+  בלי שני ה-secrets ה-workflow נעצר עם הודעה, והפריסה נעשית ידנית.
 
 ## אחרי זה
 

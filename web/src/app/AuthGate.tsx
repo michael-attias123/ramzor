@@ -1,19 +1,41 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Session } from '@supabase/supabase-js'
 import { isSupabaseConfigured, supabase } from '@/lib/supabase'
-import { fetchMyClass } from '@/features/class/api'
+import { fetchIsAdmin, fetchMyClasses } from '@/features/class/api'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { Button } from '@/components/ui/Button'
-import { ClassContext } from './ClassContext'
+import { AccountContext, ClassContext, type Account } from './ClassContext'
 
 function Centered({ children }: { children: ReactNode }) {
   return <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-4 px-4 py-10">{children}</main>
 }
 
+// The class last opened on this device, for someone with more than one. Only
+// an id; no student data is kept in the browser.
+const CLASS_KEY = 'ramzor-class'
+function readClassId(): string | null {
+  try {
+    return localStorage.getItem(CLASS_KEY)
+  } catch {
+    return null
+  }
+}
+function writeClassId(id: string) {
+  try {
+    localStorage.setItem(CLASS_KEY, id)
+  } catch {
+    // Not remembered; the first class opens next time.
+  }
+}
+
 export function AuthGate({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined)
+  const [classId, setClassId] = useState<string | null>(readClassId)
   const qc = useQueryClient()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
 
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event, current) => {
@@ -23,11 +45,24 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return () => data.subscription.unsubscribe()
   }, [qc])
 
-  const myClass = useQuery({
-    queryKey: ['my-class', session?.user.id],
-    queryFn: fetchMyClass,
-    enabled: Boolean(session),
-  })
+  const userId = session?.user.id
+  const classes = useQuery({ queryKey: ['my-classes', userId], queryFn: fetchMyClasses, enabled: Boolean(session) })
+  const isAdmin = useQuery({ queryKey: ['is-admin', userId], queryFn: fetchIsAdmin, enabled: Boolean(session) })
+
+  const selectClass = useCallback(
+    (id: string) => {
+      setClassId(id)
+      writeClassId(id)
+      // A student or a week of the old class means nothing in the new one.
+      navigate(pathname.startsWith('/student') ? '/' : pathname)
+    },
+    [navigate, pathname],
+  )
+  const list = classes.data
+  const account = useMemo<Account>(
+    () => ({ userId: userId ?? '', classes: list ?? [], selectClass, isAdmin: Boolean(isAdmin.data) }),
+    [userId, list, selectClass, isAdmin.data],
+  )
 
   if (!isSupabaseConfigured) {
     return (
@@ -41,20 +76,28 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
   if (session === undefined) return <Centered><p className="text-center text-ink-2">טוען…</p></Centered>
   if (!session) return <LoginPage />
-  if (myClass.isPending) return <Centered><p className="text-center text-ink-2">טוען את הכיתה…</p></Centered>
-  if (myClass.error || !myClass.data) {
+  if (classes.isPending || isAdmin.isPending) return <Centered><p className="text-center text-ink-2">טוען את הכיתה…</p></Centered>
+  const failed = classes.error || isAdmin.error
+  if (failed || (!list?.length && !isAdmin.data)) {
     return (
       <Centered>
-        <h1 className="text-2xl font-semibold">{myClass.error ? 'לא הצלחנו לטעון את הכיתה' : 'עוד לא שויכה אליכם כיתה'}</h1>
+        <h1 className="text-2xl font-semibold">{failed ? 'לא הצלחנו לטעון את הכיתה' : 'עוד לא שויכה אליכם כיתה'}</h1>
         <p className="text-ink-2">
-          {myClass.error ? 'בדקו את החיבור לאינטרנט ונסו שוב.' : 'בקשו ממי שיצר את המשתמש לשייך אותו לכיתה, ואז התחברו שוב.'}
+          {failed ? 'בדקו את החיבור לאינטרנט ונסו שוב.' : 'בקשו ממי שיצר את המשתמש לשייך אותו לכיתה, ואז התחברו שוב.'}
         </p>
         <div className="flex gap-3">
-          {myClass.error && <Button onClick={() => myClass.refetch()}>לנסות שוב</Button>}
+          {failed && <Button onClick={() => { classes.refetch(); isAdmin.refetch() }}>לנסות שוב</Button>}
           <Button variant="secondary" onClick={() => supabase.auth.signOut()}>יציאה</Button>
         </div>
       </Centered>
     )
   }
-  return <ClassContext.Provider value={myClass.data}>{children}</ClassContext.Provider>
+
+  // A manager with no class of their own still gets the users screen.
+  const current = list?.find((c) => c.id === classId) ?? list?.[0] ?? null
+  return (
+    <AccountContext.Provider value={account}>
+      <ClassContext.Provider value={current}>{children}</ClassContext.Provider>
+    </AccountContext.Provider>
+  )
 }
