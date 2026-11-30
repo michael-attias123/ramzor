@@ -64,6 +64,10 @@ cd web && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm build:d
 npx impeccable detect web/src     # בדיקת עיצוב
 ```
 
+## פריסה לאוויר
+
+הענף `production` הוא מה שבאוויר: Supabase למסד הנתונים ו־Cloudflare Pages לאתר. ההוראות המלאות, צעד אחר צעד, נמצאות ב־[docs/deploy.md](docs/deploy.md).
+
 ## מה עוד לא נעשה
 
-העברה ל־shared-platform: פרויקט Supabase בענן, אירוח לאתר, וסודות (`kv/ramzor/app`). ה־CI כבר משתמש בבדיקות האבטחה של shared-platform.
+מעבר ל־shared-platform: סודות ב־Vault (`kv/ramzor/app`) ותשתית כקוד. ה־CI כבר משתמש בבדיקות האבטחה של shared-platform.
