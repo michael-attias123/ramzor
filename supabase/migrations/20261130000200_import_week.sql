@@ -42,7 +42,7 @@ begin
        or (m ->> 'lesson') is null
        or (m ->> 'lesson') !~ '^[0-9]{1,2}$'
        or (m ->> 'lesson')::int > 12
-       or ((m ->> 'color' = 'red') <> (m ->> 'day' is not null))
+       or (m ->> 'color' = 'red' and m ->> 'day' is null)
        or (m ->> 'day' is not null and (m ->> 'day')::date not between p_starts_on and p_ends_on)
        or not exists (
          select 1 from jsonb_array_elements(p_students) s where s ->> 'national_id' = m ->> 'national_id'

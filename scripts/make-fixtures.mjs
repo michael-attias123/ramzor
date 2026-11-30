@@ -27,10 +27,11 @@ const STUDENTS = [
   [327729016, 'מזרחי הילה'], [208812364, 'נחום בר'],
 ]
 
-// [student index, lesson] marks.
-const GREEN = { lessons: [1, 2, 3, 5, 6], marks: [[0, 1], [0, 2], [0, 3], [2, 1], [2, 5], [4, 6], [5, 2], [7, 3], [8, 1], [8, 2], [10, 5], [12, 6], [13, 1]] }
-const YELLOW = { lessons: [2, 3, 4, 7], marks: [[1, 2], [3, 3], [3, 4], [6, 2], [9, 7], [11, 3], [11, 4], [13, 2]] }
-// [student index, day index, lesson]
+
+// [student index, day index, lesson]. Every color comes by day, as a full
+// week's export does, and no lesson on a day has two colors.
+const GREEN = [[0, 0, 1], [0, 1, 2], [0, 2, 3], [2, 0, 1], [2, 3, 5], [4, 1, 6], [5, 2, 2], [7, 4, 3], [8, 0, 1], [8, 2, 2], [10, 3, 5], [12, 4, 6], [13, 1, 1]]
+const YELLOW = [[1, 2, 2], [3, 0, 3], [3, 1, 4], [6, 1, 2], [9, 2, 7], [11, 0, 3], [11, 2, 4], [13, 3, 2]]
 const RED = [[1, 0, 2], [1, 0, 3], [1, 1, 5], [3, 2, 1], [6, 0, 4], [9, 3, 2], [9, 3, 3], [9, 4, 6], [11, 1, 0]]
 
 const title = (color) => `${CLASS} - טבלת התנהגות שבועית - ${color} - ${FROM} - ${TO}`
@@ -38,41 +39,28 @@ const s = (value) => ({ value: String(value), type: String })
 const id = (value) => ({ value, type: Number })
 const v = { value: 'V', type: String }
 
-async function lessonFile(name, color, { lessons, marks }) {
+/** For each day: an empty "DD/MM/YYYY (א׳)" column, then that day's lesson columns. */
+async function dayFile(name, color, marks, lessons) {
+  const header = [s('ת.ז'), s('שם התלמיד'), s('כיתה')]
+  for (const d of DAYS) header.push(s(d), ...lessons.map(s))
   const rows = [
     [s(title(color))],
-    [s('')],
-    [s('ת.ז'), s('שם התלמיד'), s('כיתה'), ...lessons.map(s)],
-    ...STUDENTS.map(([nid, full], i) => [
-      id(nid), s(full), s(CLASS),
-      ...lessons.map((l) => (marks.some(([si, ml]) => si === i && ml === l) ? v : null)),
-    ]),
-    [s('')],
-  ]
-  await writeXlsxFile(rows, { sheet: SHEET }).toFile(`${out}${name}.xlsx`)
-}
-
-async function redFile() {
-  const header = [s('ת.ז'), s('שם התלמיד'), s('כיתה')]
-  for (const d of DAYS) header.push(s(d), ...[0, 1, 2, 3, 4, 5, 6, 7].map(s))
-  const rows = [
-    [s(title('אדום'))],
     [s('')],
     header,
     ...STUDENTS.map(([nid, full], i) => {
       const row = [id(nid), s(full), s(CLASS)]
       DAYS.forEach((_, d) => {
         row.push(null)
-        for (let l = 0; l <= 7; l++) row.push(RED.some(([si, di, ml]) => si === i && di === d && ml === l) ? v : null)
+        for (const l of lessons) row.push(marks.some(([si, di, ml]) => si === i && di === d && ml === l) ? v : null)
       })
       return row
     }),
     [s('')],
   ]
-  await writeXlsxFile(rows, { sheet: SHEET }).toFile(`${out}red.xlsx`)
+  await writeXlsxFile(rows, { sheet: SHEET }).toFile(`${out}${name}.xlsx`)
 }
 
-await lessonFile('green', 'ירוק', GREEN)
-await lessonFile('yellow', 'צהוב', YELLOW)
-await redFile()
+await dayFile('green', 'ירוק', GREEN, [1, 2, 3, 4, 5, 6, 7])
+await dayFile('yellow', 'צהוב', YELLOW, [1, 2, 3, 4, 5, 6, 7])
+await dayFile('red', 'אדום', RED, [0, 1, 2, 3, 4, 5, 6, 7])
 console.log('fixtures: green.xlsx yellow.xlsx red.xlsx')

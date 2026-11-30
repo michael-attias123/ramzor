@@ -30,12 +30,29 @@ function CellMark({ color, n, label }: { color: Color; n: number; label: string 
   )
 }
 
+/** The colors marked in one square (one lesson on one day, or all week), with how many of each. */
+function Cell({ marks, lesson, where }: { marks: Mark[]; lesson: number; where: string }) {
+  const here = COLORS.map((c) => ({ c, k: marks.filter((m) => m.color === c).length })).filter((x) => x.k > 0)
+  // A lesson normally carries one mark; if an export ever has two colors, both show.
+  return (
+    <td className={cn('h-9 rounded-md', here.length === 1 ? CELL_TINT[here[0].c] : here.length ? 'bg-surface ring-1 ring-line' : 'bg-sunk')}>
+      {here.length > 0 && (
+        <span className="flex items-center justify-center gap-0.5">
+          {here.map(({ c, k }) => (
+            <CellMark key={c} color={c} n={k} label={`${marksPhrase(k, c)} בשיעור ${lesson} ${where}`} />
+          ))}
+        </span>
+      )}
+    </td>
+  )
+}
+
 /**
- * The student's week as a timetable: lessons across, days down. Red marks
- * carry a day in the export, so they sit in their day's row. Yellow and green
- * exports give only the lesson number for the whole week, so each has one
- * "all week" row under the same lesson columns. Filters above choose which
- * colors show; all are on by default.
+ * The student's week as a timetable: lessons across, days down, each square
+ * showing the mark given in that lesson on that day. Exports that give green
+ * or yellow only as lesson numbers for the whole week (no day) put those marks
+ * in an "all week" row, shown only when there are any. Filters above choose
+ * which colors show; all are on by default.
  */
 export function WeekGrid({ startsOn, marks }: { startsOn: string; marks: Mark[] }) {
   const [shown, setShown] = useState<Record<Color, boolean>>({ red: true, yellow: true, green: true })
@@ -44,8 +61,9 @@ export function WeekGrid({ startsOn, marks }: { startsOn: string; marks: Mark[] 
   const maxLesson = Math.max(7, ...marks.map((m) => m.lesson))
   const lessons = Array.from({ length: maxLesson + 1 }, (_, i) => i)
   const days = Array.from({ length: 7 }, (_, i) => addDays(startsOn, i))
-  const n = (color: Color, lesson: number, day: string | null = null) =>
-    marks.filter((m) => m.color === color && m.lesson === lesson && (color !== 'red' || m.day === day)).length
+  const visible = marks.filter((m) => shown[m.color])
+  const at = (lesson: number, day: string | null) => visible.filter((m) => m.lesson === lesson && m.day === day)
+  const undated = visible.some((m) => m.day === null)
   const none = !COLORS.some((c) => shown[c])
 
   return (
@@ -85,53 +103,29 @@ export function WeekGrid({ startsOn, marks }: { startsOn: string; marks: Mark[] 
               </tr>
             </thead>
             <tbody>
-              {shown.red &&
-                days.map((day, i) => (
-                  <tr key={day}>
-                    <th scope="row" className="text-start font-medium whitespace-nowrap">
-                      <span aria-hidden>{DAY_LETTERS[i]}</span>
-                      <span className="sr-only">יום {DAY_NAMES[i]} {dayMonth(day)}</span>
-                      <span className="num ms-1 text-[0.8rem] text-ink-3" aria-hidden>{dayMonth(day)}</span>
-                    </th>
-                    {lessons.map((l) => {
-                      const k = n('red', l, day)
-                      return (
-                        <td key={l} className={cn('h-9 rounded-md', k ? CELL_TINT.red : 'bg-sunk')}>
-                          {k > 0 && <CellMark color="red" n={k} label={`${marksPhrase(k, 'red')} בשיעור ${l}`} />}
-                        </td>
-                      )
-                    })}
-                  </tr>
-                ))}
-              {(shown.yellow || shown.green) && (
-                <tr>
-                  <th colSpan={lessons.length + 1} scope="colgroup" className="pt-3 pb-1 text-start text-[0.9rem] font-medium text-ink-2">
-                    לאורך השבוע <span className="font-normal text-ink-3">(בקובץ אין יום לצהוב ולירוק)</span>
+              {days.map((day, i) => (
+                <tr key={day}>
+                  <th scope="row" className="text-start font-medium whitespace-nowrap">
+                    <span aria-hidden>{DAY_LETTERS[i]}</span>
+                    <span className="sr-only">יום {DAY_NAMES[i]} {dayMonth(day)}</span>
+                    <span className="num ms-1 text-[0.8rem] text-ink-3" aria-hidden>{dayMonth(day)}</span>
                   </th>
+                  {lessons.map((l) => (
+                    <Cell key={l} marks={at(l, day)} lesson={l} where={`ביום ${DAY_NAMES[i]}`} />
+                  ))}
+                </tr>
+              ))}
+              {undated && (
+                <tr>
+                  <th scope="row" className="pt-1 text-start text-[0.85rem] leading-tight font-medium text-ink-2">
+                    לאורך השבוע
+                    <span className="block text-[0.75rem] font-normal text-ink-3">בלי יום בקובץ</span>
+                  </th>
+                  {lessons.map((l) => (
+                    <Cell key={l} marks={at(l, null)} lesson={l} where="לאורך השבוע" />
+                  ))}
                 </tr>
               )}
-              {(['yellow', 'green'] as const)
-                .filter((c) => shown[c])
-                .map((c) => (
-                  <tr key={c}>
-                    <th scope="row" className="text-start font-medium whitespace-nowrap">
-                      <span className="flex items-center gap-1">
-                        <StatusShape status={c} size={14} />
-                        {STATUS_WORD[c]}
-                      </span>
-                    </th>
-                    {lessons.map((l) => {
-                      const k = n(c, l)
-                      return (
-                        <td key={l} className={cn('h-9 rounded-md', k ? CELL_TINT[c] : 'bg-sunk')}>
-                          {k > 0 && (
-                            <CellMark color={c} n={k} label={`${marksPhrase(k, c)} בשיעור ${l}`} />
-                          )}
-                        </td>
-                      )
-                    })}
-                  </tr>
-                ))}
             </tbody>
           </table>
         </div>

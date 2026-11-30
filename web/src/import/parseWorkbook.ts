@@ -59,8 +59,9 @@ interface Column {
 
 /**
  * Reads one weekly export (the first sheet, as rows of cells) into a typed
- * file. Green and yellow: a column per lesson number. Red: for each day a
- * "DD/MM/YYYY (א׳)" header, followed by that day's lesson columns.
+ * file. Any color by day: for each day a "DD/MM/YYYY (א׳)" header, followed
+ * by that day's lesson columns (red always comes this way). Green and yellow
+ * may also come as plain lesson-number columns for the whole week, with no day.
  */
 export function parseWorkbook(rows: unknown[][]): ParsedFile {
   const title = text(rows[0]?.[0])
@@ -87,15 +88,18 @@ export function parseWorkbook(rows: unknown[][]): ParsedFile {
   for (let i = firstData; i < header.length; i++) {
     const h = header[i]
     if (!h) continue
+    // Any color may come by day: "DD/MM/YYYY (א׳)" opens that day's lesson columns.
     if (DATE_HEADER.test(h)) {
-      if (color !== 'red') throw new ImportError(NOT_A_RAMZOR_FILE)
       day = toISO(h)
+      if (day < startsOn || day > endsOn) throw new ImportError(NOT_A_RAMZOR_FILE)
       continue
     }
     const lesson = lessonNumber(h)
     if (lesson === null) throw new ImportError(NOT_A_RAMZOR_FILE)
     if (color === 'red' && !day) throw new ImportError(NOT_A_RAMZOR_FILE)
-    columns.push({ index: i, lesson, day: color === 'red' ? day : null })
+    // Red always has a day. Green and yellow may come without dates (lesson
+    // numbers for the whole week); their marks then have no day.
+    columns.push({ index: i, lesson, day })
   }
   if (columns.length === 0 && color === 'red' && !day) throw new ImportError(NOT_A_RAMZOR_FILE)
 

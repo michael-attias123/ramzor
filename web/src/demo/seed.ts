@@ -61,18 +61,20 @@ export function createSeed(): Db {
       if (!p) return
       week_students.push({ week_id: week.id, class_id: DEMO_CLASS, student_id: student.id })
       const used = new Set<string>()
-      const add = (color: string, day: string | null, lesson: number) => {
-        const key = `${color}|${day}|${lesson}`
+      // One mark per lesson per day, whatever its color, as in the exports.
+      const add = (color: string, day: string, lesson: number) => {
+        const key = `${day}|${lesson}`
         if (used.has(key)) return false
         used.add(key)
         marks.push({ week_id: week.id, class_id: DEMO_CLASS, student_id: student.id, color, day, lesson })
         return true
       }
+      const someDay = () => addDays(week.starts_on, rand(5))
       const [red, yellow] = p
-      for (let n = 0; n < red; ) if (add('red', addDays(week.starts_on, rand(5)), 1 + rand(7))) n++
-      for (let n = 0; n < yellow; ) if (add('yellow', null, 1 + rand(8))) n++
+      for (let n = 0; n < red; ) if (add('red', someDay(), 1 + rand(7))) n++
+      for (let n = 0; n < yellow; ) if (add('yellow', someDay(), 1 + rand(7))) n++
       const green = 1 + rand(5)
-      for (let n = 0; n < green; ) if (add('green', null, 1 + rand(8))) n++
+      for (let n = 0; n < green; ) if (add('green', someDay(), 1 + rand(7))) n++
     })
   })
   return {

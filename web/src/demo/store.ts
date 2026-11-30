@@ -7,7 +7,7 @@ import { createSeed, DEMO_TEACHER } from './seed'
 export type Row = Record<string, any>
 export type Db = Record<string, Row[]>
 
-const DB_KEY = 'ramzor-demo-db-v1'
+const DB_KEY = 'ramzor-demo-db-v2'
 const SESSION_KEY = 'ramzor-demo-signed-in'
 
 export function read(key: string): string | null {

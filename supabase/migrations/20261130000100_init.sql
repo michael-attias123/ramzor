@@ -75,7 +75,9 @@ create table public.marks (
   lesson smallint not null check (lesson between 0 and 12),
   foreign key (week_id, class_id) references public.weeks (id, class_id) on delete cascade,
   foreign key (student_id, class_id) references public.students (id, class_id) on delete cascade,
-  check ((color = 'red') = (day is not null)),
+  -- Red always has a day. Green and yellow come by day too, or (older exports)
+  -- as lesson numbers for the whole week, with no day.
+  check (color <> 'red' or day is not null),
   unique nulls not distinct (week_id, student_id, color, day, lesson)
 );
 create index marks_class_idx on public.marks (class_id, week_id);

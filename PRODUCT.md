@@ -24,7 +24,7 @@ The status is the teacher's own rule, not the system's: thresholds the teacher s
 
 ## Operating Context
 
-- Input: three .xlsx exports per week, uploaded together (or one color at a time) on the class-management screen. Layout: A1 title `<class> - טבלת התנהגות שבועית - <color> - DD/MM/YYYY - DD/MM/YYYY`; row 3 headers; one student per row; `V` marks. Green and yellow columns are lesson numbers; red has a date column per day followed by lessons 0–7.
+- Input: three .xlsx exports per week, uploaded together (or one color at a time) on the class-management screen. Layout: A1 title `<class> - טבלת התנהגות שבועית - <color> - DD/MM/YYYY - DD/MM/YYYY`; row 3 headers; one student per row; `V` marks. Each color comes by day: a date column (`DD/MM/YYYY (א׳)`) followed by that day's lesson columns. A lesson on a day carries one mark, of one color. Green and yellow may also come as lesson numbers for the whole week with no day (the format of the first sample files); those marks keep no day.
 - Files are parsed in the browser; only the parsed marks reach the database.
 - Each teacher signs in with a username and password the owner creates. There is no open sign-up.
 - Runs locally on the owner's laptop for now (Supabase in Docker); moves to shared hosting later.
@@ -33,7 +33,7 @@ The status is the teacher's own rule, not the system's: thresholds the teacher s
 
 - Screens: login, class view (the week at a glance), student view (week detail and history), class management (upload, weeks, thresholds, roster, account).
 - Status rule: red when red marks ≥ `red_min_red` (default 3); otherwise yellow when red ≥ `yellow_min_red` (1) or yellow ≥ `yellow_min_yellow` (2); otherwise green. Per week.
-- Lesson numbers in the green and yellow files are lesson hours, summed over the week.
+- Lesson numbers are lesson hours. When a green or yellow export has no day, its lesson numbers count for the whole week.
 - Re-uploading one color replaces only that color for the week.
 - Terminology: "סימון" (a mark), "שיעור" (lesson), "שבוע" (week, Sunday to Saturday), "הכיתה", "ניהול כיתה".
 

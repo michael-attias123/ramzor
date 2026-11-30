@@ -11,20 +11,35 @@ const fixture = async (name: string) => {
 }
 
 describe('parseWorkbook on the fixtures', () => {
-  it('reads the green layout', async () => {
+  it('reads green by day', async () => {
     const f = parseWorkbook(await fixture('green'))
     expect(f).toMatchObject({ className: 'ח1', color: 'green', startsOn: '2026-11-29', endsOn: '2026-12-05' })
     expect(f.students).toHaveLength(14)
     expect(f.marks).toHaveLength(13)
-    expect(f.marks.every((m) => m.day === null)).toBe(true)
-    expect(f.marks.filter((m) => m.nationalId === '012345674').map((m) => m.lesson)).toEqual([1, 2, 3])
+    expect(f.marks.filter((m) => m.nationalId === '012345674').map((m) => [m.day, m.lesson])).toEqual([
+      ['2026-11-29', 1],
+      ['2026-11-30', 2],
+      ['2026-12-01', 3],
+    ])
   })
 
-  it('reads the yellow layout, lessons from the headers', async () => {
+  it('reads yellow by day', async () => {
     const f = parseWorkbook(await fixture('yellow'))
     expect(f.color).toBe('yellow')
     expect(f.marks).toHaveLength(8)
+    expect(f.marks.every((m) => m.day !== null)).toBe(true)
     expect(new Set(f.marks.map((m) => m.lesson))).toEqual(new Set([2, 3, 4, 7]))
+  })
+
+  it('reads green and yellow without days (lesson numbers for the whole week)', () => {
+    const f = parseWorkbook([
+      ['יא2 - טבלת התנהגות שבועית - ירוק - 29/11/2026 - 05/12/2026'],
+      [''],
+      ['ת.ז', 'שם התלמיד', 'כיתה', '1', '2', '3', '4', '6'],
+      [218970887, 'ארזי סתיו', 'יא2', 'V', 'V', null, null, 'V'],
+      [''],
+    ])
+    expect(f.marks.map((m) => [m.day, m.lesson])).toEqual([[null, 1], [null, 2], [null, 6]])
   })
 
   it('reads the red layout: a day header, then its lesson columns', async () => {
@@ -74,6 +89,32 @@ describe('parseWorkbook on hand-written rows', () => {
   it('rejects unknown column headers', () => {
     expect(() =>
       parseWorkbook([['יא2 - טבלת התנהגות שבועית - ירוק - 29/11/2026 - 05/12/2026'], [], [...head, 'הערות'], [1, 'א', 'יא2', '']]),
+    ).toThrow(NOT_A_RAMZOR_FILE)
+  })
+
+  it('reads green and yellow by day, like red', () => {
+    const f = parseWorkbook([
+      ['יא2 - טבלת התנהגות שבועית - ירוק - 29/11/2026 - 05/12/2026'],
+      [''],
+      [...head, '29/11/2026 (א׳)', '1', '2', '3', '30/11/2026 (ב׳)', '1', '2', '3'],
+      [218970887, 'ארזי סתיו', 'יא2', null, 'V', null, null, null, null, 'V', 'V'],
+      [''],
+    ])
+    expect(f.marks).toEqual([
+      { nationalId: '218970887', color: 'green', day: '2026-11-29', lesson: 1 },
+      { nationalId: '218970887', color: 'green', day: '2026-11-30', lesson: 2 },
+      { nationalId: '218970887', color: 'green', day: '2026-11-30', lesson: 3 },
+    ])
+  })
+
+  it('rejects a day outside the week in the title', () => {
+    expect(() =>
+      parseWorkbook([
+        ['יא2 - טבלת התנהגות שבועית - צהוב - 29/11/2026 - 05/12/2026'],
+        [''],
+        [...head, '07/12/2026 (ב׳)', '1'],
+        [218970887, 'ארזי סתיו', 'יא2', null, 'V'],
+      ]),
     ).toThrow(NOT_A_RAMZOR_FILE)
   })
 })

@@ -42,7 +42,7 @@ export function importWeek(args: Record<string, unknown>): string {
       !Number.isInteger(m.lesson) ||
       m.lesson < 0 ||
       m.lesson > 12 ||
-      (m.color === 'red') !== (m.day != null) ||
+      (m.color === 'red' && m.day == null) ||
       (m.day != null && (m.day < startsOn || m.day > endsOn)) ||
       !ids.has(m.national_id)
     if (bad) throw new PgError('a mark is outside the week, of another color, or of an unknown student', '22023')

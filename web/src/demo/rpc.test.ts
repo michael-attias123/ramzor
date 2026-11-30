@@ -37,5 +37,21 @@ describe('demo import_week', () => {
     expect(() => importWeek(args({ p_marks: [{ national_id: '204518732', color: 'red', day: '2026-12-07', lesson: 1 }] }))).toThrow()
     expect(() => importWeek(args({ p_marks: [{ national_id: '204518732', color: 'yellow', day: null, lesson: 1 }] }))).toThrow()
     expect(() => importWeek(args({ p_marks: [{ national_id: '204518732', color: 'green', day: null, lesson: 13 }] }))).toThrow()
+    expect(() => importWeek(args({ p_marks: [{ national_id: '204518732', color: 'red', day: null, lesson: 1 }] }))).toThrow()
+    expect(() => importWeek(args({ p_marks: [{ national_id: '204518732', color: 'green', day: '2026-12-06', lesson: 1 }] }))).toThrow()
+  })
+
+  it('accepts green and yellow with or without a day', () => {
+    const weekId = importWeek(
+      args({
+        p_colors: ['green'],
+        p_marks: [
+          { national_id: '204518732', color: 'green', day: '2026-11-30', lesson: 3 },
+          { national_id: '204518732', color: 'green', day: null, lesson: 4 },
+        ],
+      }),
+    )
+    const green = db.marks.filter((m) => m.week_id === weekId && m.color === 'green')
+    expect(green.map((m) => `${m.day}:${m.lesson}`).sort()).toEqual(['2026-11-30:3', 'null:4'])
   })
 })

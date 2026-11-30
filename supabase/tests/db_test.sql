@@ -47,7 +47,7 @@ select public.import_week(
   '[{"national_id": "012345678", "full_name": "כהן דנה"}, {"national_id": "222222222", "full_name": "לוי יואב"},
     {"national_id": "333333333", "full_name": "בלי סימונים"}]',
   '[{"national_id": "012345678", "color": "green", "lesson": 1},
-    {"national_id": "012345678", "color": "yellow", "lesson": 2},
+    {"national_id": "012345678", "color": "yellow", "day": "2026-11-30", "lesson": 2},
     {"national_id": "222222222", "color": "red", "day": "2026-11-29", "lesson": 2},
     {"national_id": "222222222", "color": "red", "day": "2026-11-29", "lesson": 4},
     {"national_id": "222222222", "color": "red", "day": "2026-11-29", "lesson": 4}]'
@@ -93,6 +93,20 @@ begin
       '[{"national_id": "222222222", "full_name": "x"}]',
       '[{"national_id": "222222222", "color": "red", "day": "2026-12-07", "lesson": 1}]');
     raise exception 'red day outside the week accepted';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform public.import_week('00000000-0000-0000-0000-0000000000a1', '2026-11-29', '2026-12-05', array['red'],
+      '[{"national_id": "222222222", "full_name": "x"}]',
+      '[{"national_id": "222222222", "color": "red", "lesson": 1}]');
+    raise exception 'red mark without a day accepted';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform public.import_week('00000000-0000-0000-0000-0000000000a1', '2026-11-29', '2026-12-05', array['green'],
+      '[{"national_id": "222222222", "full_name": "x"}]',
+      '[{"national_id": "222222222", "color": "green", "day": "2026-12-06", "lesson": 1}]');
+    raise exception 'green day outside the week accepted';
   exception when invalid_parameter_value then null;
   end;
   begin
