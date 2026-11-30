@@ -5,10 +5,10 @@ import { weekSummary } from '@/lib/summary'
 import { weekRange } from '@/lib/format'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { ErrorNote, Section } from '@/components/ui/Section'
-import { useClassWeek, useDayColors, useDayRule, useSelectedWeek, useStudentHistory, useStudents, useThresholds, useView } from '@/features/class/hooks'
+import { useClassWeek, useDayColors, useDayRule, useSelectedWeek, useStudentAbsences, useStudentHistory, useStudents, useThresholds, useView } from '@/features/class/hooks'
 import { dayColorsOf } from '@/lib/dayColor'
 import { todayISO } from '@/lib/dates'
-import { dayName } from '@/lib/format'
+import { dayName, missesPhrase } from '@/lib/format'
 import { DayTabs } from '@/features/marks/DayTabs'
 import { ViewToggle } from '@/features/marks/ViewToggle'
 import { DayLessons } from './DayLessons'
@@ -26,7 +26,8 @@ export function StudentPage() {
   const { search } = useLocation()
   const ownMarks = history.data?.marks.filter((m) => m.week_id === week?.id) ?? []
   const { view, setView, day, setDay } = useView(week?.starts_on, ownMarks.map((m) => m.day))
-  const { weekMarks } = useClassWeek(week?.id, undefined)
+  const { weekMarks, missed } = useClassWeek(week?.id, undefined)
+  const absenceHistory = useStudentAbsences(studentId)
   const dayRule = useDayRule()
   const { manual } = useDayColors(week?.id)
 
@@ -58,6 +59,9 @@ export function StudentPage() {
     const date = m.day ?? weekStart.get(m.week_id)
     return date ? [{ color: m.color, date }] : []
   })
+  const missedStats = (absenceHistory.data ?? []).map((a) => ({ date: a.day, lessons: a.lessons }))
+  // Absences need the class list: someone not in the class that week missed nothing.
+  const absentOn = (d: string) => (inWeek ? missed.on(student.id, d) : [])
   const strip = list.slice(0, 8).reverse().map((w) => ({ startsOn: w.starts_on, status: statusIn(w.id) }))
 
   return (
@@ -71,7 +75,10 @@ export function StudentPage() {
         <p className="text-ink-2">
           שבוע <span className="num">{weekRange(week.starts_on, week.ends_on)}</span>
         </p>
-        <p className="text-lg">{inWeek ? weekSummary(thisWeek) : 'התלמיד לא הופיע ברשימת הכיתה בשבוע הזה.'}</p>
+        <p className="text-lg">
+          {inWeek ? weekSummary(thisWeek) : 'התלמיד לא הופיע ברשימת הכיתה בשבוע הזה.'}
+          {inWeek && missed.total(student.id) > 0 && <> {missesPhrase(missed.total(student.id))} השבוע.</>}
+        </p>
       </header>
 
       <ViewToggle value={view} onChange={setView} />
@@ -83,19 +90,19 @@ export function StudentPage() {
         >
           <div className="flex flex-col gap-4">
             <DayTabs startsOn={week.starts_on} value={day} onChange={setDay} marked={new Set(thisWeek.flatMap((m) => (m.day ? [m.day] : [])))} />
-            <DayLessons weekId={week.id} studentId={student.id} studentName={student.full_name} day={day} marks={thisWeek} canMark={day <= todayISO()} />
+            <DayLessons weekId={week.id} studentId={student.id} studentName={student.full_name} day={day} marks={thisWeek} canMark={day <= todayISO()} absent={absentOn(day)} />
           </div>
         </Section>
       ) : (
         inWeek && (
           <Section title="הסימונים של השבוע" description="לפי יום ושיעור. בעמודת הסיכום הצבע של כל יום. אפשר לבחור אילו צבעים להציג.">
-            <WeekGrid startsOn={week.starts_on} marks={thisWeek} dayColorOf={(d) => colorOf(student.id, d)} />
+            <WeekGrid startsOn={week.starts_on} marks={thisWeek} dayColorOf={(d) => colorOf(student.id, d)} absentOn={absentOn} />
           </Section>
         )
       )}
 
-      <Section title="סטטיסטיקה" description="איזה חלק מהשיעורים שסומנו היה בכל צבע. שיעור בלי סימון לא נספר.">
-        <StudentStats marks={statMarks} />
+      <Section title="סטטיסטיקה" description="איזה חלק מהשיעורים שסומנו היה בכל צבע. שיעור שהתקיים בלי סימון לתלמיד הוא חיסור, ונספר בנפרד.">
+        <StudentStats marks={statMarks} missed={missedStats} />
       </Section>
 
       {strip.length > 1 && (

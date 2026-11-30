@@ -31,6 +31,7 @@ class Query implements PromiseLike<Result> {
   private filters: ((row: Row) => boolean)[] = []
   private orders: { column: string; ascending: boolean }[] = []
   private max: number | null = null
+  private skip = 0
   private one: 'single' | 'maybe' | null = null
   private payload: Row | Row[] | null = null
 
@@ -73,6 +74,11 @@ class Query implements PromiseLike<Result> {
   }
   limit(count: number) {
     this.max = count
+    return this
+  }
+  range(from: number, to: number) {
+    this.skip = from
+    this.max = to - from + 1
     return this
   }
   single() {
@@ -158,6 +164,7 @@ class Query implements PromiseLike<Result> {
         return (String(x).localeCompare(String(y), 'he')) * (ascending ? 1 : -1)
       })
     }
+    out = out.slice(this.skip)
     if (this.max !== null) out = out.slice(0, this.max)
     const shaped = out.map((r) => structuredClone(pick(r, this.columns ?? '*')))
     if (this.one) {
@@ -260,16 +267,35 @@ function adminUsers(body: Record<string, unknown>): { status: number; error?: st
 
 export const demoClient = {
   from: (table: string) => new Query(table),
-  async rpc(name: string, args: Record<string, unknown> = {}): Promise<Result> {
-    const fn = RPCS[name]
-    if (!fn) return { data: null, error: { message: `function ${name} does not exist` } }
-    try {
-      const data = structuredClone(fn(args))
-      save()
-      return { data, error: null }
-    } catch (err) {
-      return { data: null, error: { message: err instanceof Error ? err.message : String(err) } }
+  /** Like supabase-js: awaitable, with .range() for a set-returning function. */
+  rpc(name: string, args: Record<string, unknown> = {}) {
+    const call = (): Result => {
+      const fn = RPCS[name]
+      if (!fn) return { data: null, error: { message: `function ${name} does not exist` } }
+      try {
+        const data = structuredClone(fn(args))
+        save()
+        return { data, error: null }
+      } catch (err) {
+        return { data: null, error: { message: err instanceof Error ? err.message : String(err) } }
+      }
     }
+    let window: [number, number] | null = null
+    const builder = {
+      range(from: number, to: number) {
+        window = [from, to]
+        return builder
+      },
+      then<A = Result, B = never>(
+        onfulfilled?: ((value: Result) => A | PromiseLike<A>) | null,
+        onrejected?: ((reason: unknown) => B | PromiseLike<B>) | null,
+      ): PromiseLike<A | B> {
+        const result = call()
+        if (window && Array.isArray(result.data)) result.data = result.data.slice(window[0], window[1] + 1)
+        return Promise.resolve(result).then(onfulfilled, onrejected)
+      },
+    }
+    return builder
   },
   auth,
   functions: {

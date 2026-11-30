@@ -18,9 +18,10 @@ const SAVE_FAILED = 'השינוי לא נשמר. בדקו את החיבור ונ
 /**
  * One student's day: its color (automatic from the day's marks, or the
  * teacher's own), then lesson by lesson, each with its mark. Choosing a color
- * sets it; choosing it again clears it. Saved at once.
+ * sets it; choosing it again clears it. Saved at once. A lesson the class had
+ * with no mark for the student says "חיסור".
  */
-export function DayLessons({ weekId, studentId, studentName, day, marks, canMark }: {
+export function DayLessons({ weekId, studentId, studentName, day, marks, canMark, absent = [] }: {
   weekId: string
   studentId: string
   studentName: string
@@ -28,6 +29,8 @@ export function DayLessons({ weekId, studentId, studentName, day, marks, canMark
   marks: Mark[]
   /** False for a day still ahead. */
   canMark: boolean
+  /** Lessons the class had that day with no mark for this student (lib/absence.ts). */
+  absent?: number[]
 }) {
   const pending = usePendingMarks()
   const setMark = useSetMark()
@@ -36,7 +39,7 @@ export function DayLessons({ weekId, studentId, studentName, day, marks, canMark
   const { manual } = useDayColors(weekId)
   const [error, setError] = useState<string | null>(null)
   const today = marks.filter((m) => m.day === day)
-  const lessons = Array.from({ length: Math.max(8, ...today.map((m) => m.lesson)) + 1 }, (_, i) => i)
+  const lessons = Array.from({ length: Math.max(8, ...today.map((m) => m.lesson), ...absent) + 1 }, (_, i) => i)
   const undated = marks.filter((m) => m.day === null).length
 
   const valueOf = (lesson: number) => {
@@ -48,8 +51,12 @@ export function DayLessons({ weekId, studentId, studentName, day, marks, canMark
     const c = valueOf(l)
     return c ? [{ student_id: studentId, color: c }] : []
   })
-  const auto = statusOf(countMarks(shown).get(studentId) ?? emptyCounts(), rule)
+  // Missed the whole day: no automatic color (lib/dayColor.ts).
+  const auto = shown.length === 0 && absent.length > 0 ? null : statusOf(countMarks(shown).get(studentId) ?? emptyCounts(), rule)
   const own = manual.get(`${studentId}|${day}`) ?? null
+
+  // Marking a missed lesson ends the absence; the tag goes as soon as it is tapped.
+  const missed = (lesson: number) => absent.includes(lesson) && valueOf(lesson) === null
 
   const save = (lesson: number, color: Color | null) => {
     setError(null)
@@ -69,12 +76,18 @@ export function DayLessons({ weekId, studentId, studentName, day, marks, canMark
         <div className="flex flex-col gap-2.5 rounded-xl bg-sunk p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-lg font-semibold">צבע היום</p>
-            <DayColorBadge value={{ color: own ?? auto, manual: !!own }} />
+            {own || auto ? (
+              <DayColorBadge value={{ color: (own ?? auto)!, manual: !!own }} />
+            ) : (
+              <span className="font-medium text-ink-2">חיסור כל היום</span>
+            )}
           </div>
           <p className="text-[0.95rem] text-ink-2">
             {own
-              ? `נקבע ידנית. לפי הסימונים הוא היה ${STATUS_WORD[auto]}. בחירה נוספת באותו צבע מחזירה לחישוב האוטומטי.`
-              : 'נקבע אוטומטית לפי הסימונים והכללים בניהול כיתה. אפשר לבחור צבע אחר:'}
+              ? `נקבע ידנית. ${auto ? `לפי הסימונים הוא היה ${STATUS_WORD[auto]}.` : 'בלי בחירה ידנית אין צבע, כי זה יום של חיסור.'} בחירה נוספת באותו צבע מחזירה לחישוב האוטומטי.`
+              : auto
+                ? 'נקבע אוטומטית לפי הסימונים והכללים בניהול כיתה. אפשר לבחור צבע אחר:'
+                : 'אין סימונים ביום הזה, ולכן אין צבע יום. אפשר לבחור צבע בכל זאת:'}
           </p>
           <MarkButtons value={own} onChange={saveDay} label={`צבע היום של ${studentName}`} className="sm:max-w-80" />
         </div>
@@ -82,11 +95,19 @@ export function DayLessons({ weekId, studentId, studentName, day, marks, canMark
       <ul className="flex flex-col">
         {lessons.map((l) => (
           <li key={l} className="flex items-center gap-3 border-b border-line py-2 last:border-b-0">
-            <span className="w-16 shrink-0 font-medium">
-              שיעור <span className="num">{l}</span>
+            <span className="flex w-16 shrink-0 flex-col font-medium">
+              <span>
+                שיעור <span className="num">{l}</span>
+              </span>
+              {missed(l) && <span className="text-[0.85rem] font-normal text-ink-2">חיסור</span>}
             </span>
             {canMark ? (
-              <MarkButtons value={valueOf(l)} onChange={(c) => save(l, c)} label={`${studentName}, שיעור ${l}`} className="flex-1 sm:max-w-80" />
+              <MarkButtons
+                value={valueOf(l)}
+                onChange={(c) => save(l, c)}
+                label={`${studentName}, שיעור ${l}${missed(l) ? ', חיסור' : ''}`}
+                className="flex-1 sm:max-w-80"
+              />
             ) : (
               <span className="text-ink-3">–</span>
             )}

@@ -311,6 +311,58 @@ $$;
 
 reset role;
 
+-- Absences --------------------------------------------------------------------------
+do $$
+begin
+  assert not has_function_privilege('anon', 'public.student_absences(uuid, uuid)', 'execute'), 'anon can read absences';
+end;
+$$;
+set role authenticated;
+select public.test_login('00000000-0000-0000-0000-00000000000a');
+-- Dana is marked in lessons 1 and 2 on Sunday and lesson 3 on Monday; Yoav only in lesson 1 on Sunday.
+select public.import_week(
+  '00000000-0000-0000-0000-0000000000a1', '2027-01-03', '2027-01-09', array['green', 'yellow', 'red'],
+  '[{"national_id": "012345678", "full_name": "כהן דנה"}, {"national_id": "222222222", "full_name": "לוי יואב"}]',
+  '[{"national_id": "012345678", "color": "green", "day": "2027-01-03", "lesson": 1},
+    {"national_id": "012345678", "color": "red", "day": "2027-01-03", "lesson": 2},
+    {"national_id": "222222222", "color": "green", "day": "2027-01-03", "lesson": 1},
+    {"national_id": "012345678", "color": "green", "day": "2027-01-04", "lesson": 3}]'
+) as absence_week \gset
+-- A week whose green file had no days: no absences can be told.
+select public.import_week(
+  '00000000-0000-0000-0000-0000000000a1', '2027-01-10', '2027-01-16', array['green', 'red'],
+  '[{"national_id": "012345678", "full_name": "כהן דנה"}, {"national_id": "222222222", "full_name": "לוי יואב"}]',
+  '[{"national_id": "012345678", "color": "red", "day": "2027-01-10", "lesson": 1},
+    {"national_id": "222222222", "color": "green", "lesson": 1}]'
+) as undated_week \gset
+
+do $$
+declare
+  dana uuid := current_setting('test.dana')::uuid;
+  yoav uuid := current_setting('test.yoav')::uuid;
+  noa uuid;
+begin
+  select id into noa from public.students where national_id = '333333333';
+  assert (select jsonb_agg(jsonb_build_object('day', a.day, 'n', a.lessons) order by a.day)
+          from public.student_absences('00000000-0000-0000-0000-0000000000a1', yoav) a where a.day >= '2027-01-01')
+    = '[{"day": "2027-01-03", "n": 1}, {"day": "2027-01-04", "n": 1}]'::jsonb,
+    'Yoav should have missed lesson 2 on Sunday and lesson 3 on Monday, and nothing in the undated week';
+  assert not exists (select 1 from public.student_absences('00000000-0000-0000-0000-0000000000a1', dana) a where a.day >= '2027-01-01'),
+    'Dana, marked in every lesson held, has absences';
+  assert noa is null or not exists (select 1 from public.student_absences('00000000-0000-0000-0000-0000000000a1', noa) a where a.day >= '2027-01-01'),
+    'a student not on the week''s class list has absences in it';
+end;
+$$;
+
+select public.test_login('00000000-0000-0000-0000-00000000000b');
+do $$
+begin
+  assert not exists (select 1 from public.student_absences('00000000-0000-0000-0000-0000000000a1', current_setting('test.yoav')::uuid)),
+    'teacher B reads class A absences';
+end;
+$$;
+reset role;
+
 -- Managers and class access -------------------------------------------------------
 -- Teacher C has a Hebrew username (u.<hex> address), as the app creates them.
 insert into auth.users (id, email) values

@@ -31,9 +31,16 @@ function CellMark({ color, n, label }: { color: Color; n: number; label: string 
   )
 }
 
-/** The colors marked in one square (one lesson on one day, or all week), with how many of each. */
-function Cell({ marks, lesson, where }: { marks: Mark[]; lesson: number; where: string }) {
+/** The colors marked in one square (one lesson on one day, or all week), with how many of each; "ח" for an absence. */
+function Cell({ marks, lesson, where, absent = false }: { marks: Mark[]; lesson: number; where: string; absent?: boolean }) {
   const here = COLORS.map((c) => ({ c, k: marks.filter((m) => m.color === c).length })).filter((x) => x.k > 0)
+  if (absent) {
+    return (
+      <td className="h-9 rounded-md border border-dashed border-ink-3 text-[0.85rem] font-semibold text-ink-2" title="חיסור">
+        <span role="img" aria-label={`חיסור בשיעור ${lesson} ${where}`}>ח</span>
+      </td>
+    )
+  }
   // A lesson normally carries one mark; if an export ever has two colors, both show.
   return (
     <td className={cn('h-9 rounded-md', here.length === 1 ? CELL_TINT[here[0].c] : here.length ? 'bg-surface ring-1 ring-line' : 'bg-sunk')}>
@@ -69,19 +76,25 @@ const SUMMARY_BORDER: Record<Color, string> = { red: 'border-red-lamp', yellow: 
  * in an "all week" row, shown only when there are any. Filters above choose
  * which colors show; all are on by default.
  */
-export function WeekGrid({ startsOn, marks, dayColorOf }: {
+export function WeekGrid({ startsOn, marks, dayColorOf, absentOn = () => [] }: {
   startsOn: string
   marks: Mark[]
   /** The color of each day, for the summary column. */
   dayColorOf?: (day: string) => DayColor | null
+  /** Lessons the class had on a day with no mark for this student (lib/absence.ts). */
+  absentOn?: (day: string) => number[]
 }) {
   const [shown, setShown] = useState<Record<Color, boolean>>({ red: true, yellow: true, green: true })
   const count = (c: Color) => marks.filter((m) => m.color === c).length
 
-  const maxLesson = Math.max(8, ...marks.map((m) => m.lesson))
-  // Lesson 0 (before the first) only when someone was marked in it, to leave room on a phone.
-  const lessons = Array.from({ length: maxLesson + 1 }, (_, i) => i).filter((l) => l > 0 || marks.some((m) => m.lesson === 0))
   const days = Array.from({ length: 7 }, (_, i) => addDays(startsOn, i))
+  const missed = new Map(days.map((d) => [d, absentOn(d)]))
+  const missedCount = [...missed.values()].reduce((n, l) => n + l.length, 0)
+  const maxLesson = Math.max(8, ...marks.map((m) => m.lesson), ...[...missed.values()].flat())
+  // Lesson 0 (before the first) only when it has a mark or an absence, to leave room on a phone.
+  const lessons = Array.from({ length: maxLesson + 1 }, (_, i) => i).filter(
+    (l) => l > 0 || marks.some((m) => m.lesson === 0) || [...missed.values()].some((ls) => ls.includes(0)),
+  )
   const visible = marks.filter((m) => shown[m.color])
   const at = (lesson: number, day: string | null) => visible.filter((m) => m.lesson === lesson && m.day === day)
   const undated = visible.some((m) => m.day === null)
@@ -135,7 +148,7 @@ export function WeekGrid({ startsOn, marks, dayColorOf }: {
                   </th>
                   {dayColorOf && <SummaryCell value={dayColorOf(day)} where={`יום ${DAY_NAMES[i]}`} />}
                   {lessons.map((l) => (
-                    <Cell key={l} marks={at(l, day)} lesson={l} where={`ביום ${DAY_NAMES[i]}`} />
+                    <Cell key={l} marks={at(l, day)} lesson={l} where={`ביום ${DAY_NAMES[i]}`} absent={missed.get(day)!.includes(l)} />
                   ))}
                 </tr>
               ))}
@@ -154,6 +167,14 @@ export function WeekGrid({ startsOn, marks, dayColorOf }: {
             </tbody>
           </table>
         </div>
+      )}
+      {missedCount > 0 && (
+        <p className="flex items-center gap-2 text-[0.95rem] text-ink-2">
+          <span aria-hidden className="flex h-7 w-8 shrink-0 items-center justify-center rounded-md border border-dashed border-ink-3 text-[0.85rem] font-semibold">ח</span>
+          <span>
+            חיסור: שיעור שהתקיים בכיתה, בלי סימון לתלמיד. השבוע <span className="num">{missedCount}</span>.
+          </span>
+        </p>
       )}
     </div>
   )

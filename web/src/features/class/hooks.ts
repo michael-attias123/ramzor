@@ -4,6 +4,7 @@ import { DEFAULT_DAY_RULE, DEFAULT_THRESHOLDS, countMarks, emptyCounts, statusOf
 import { useClass } from '@/app/ClassContext'
 import type { Color, ParsedWeek } from '@/import/types'
 import { addDays, todayISO } from '@/lib/dates'
+import { absences, type Absences } from '@/lib/absence'
 import * as api from './api'
 
 export const keys = {
@@ -99,6 +100,8 @@ export interface StudentWeek {
   counts: Counts
   status: Status
   trend: -1 | 0 | 1
+  /** Lessons missed this week (lib/absence.ts). */
+  absent: number
 }
 
 /** Everyone on this week's roster, with counts, status and the trend against the previous upload. */
@@ -112,11 +115,14 @@ export function useClassWeek(weekId: string | undefined, previousId: string | un
 
   const loading = students.isPending || (ids.length > 0 && (marks.isPending || roster.isPending))
   const error = students.error ?? marks.error ?? roster.error
-  if (loading || error || !weekId) return { rows: [] as StudentWeek[], weekMarks: [] as api.MarkRow[], previousCounts: null, loading, error, thresholds }
+  if (loading || error || !weekId) {
+    return { rows: [] as StudentWeek[], weekMarks: [] as api.MarkRow[], missed: absences([]), previousCounts: null, loading, error, thresholds }
+  }
 
   const names = new Map((students.data ?? []).map((s) => [s.id, s.full_name]))
   const weekMarks = (marks.data ?? []).filter((m) => m.week_id === weekId)
   const now = countMarks(weekMarks)
+  const missed: Absences = absences(weekMarks)
   const before = countMarks((marks.data ?? []).filter((m) => m.week_id === previousId))
   const wasThere = new Set((roster.data ?? []).filter((r) => r.week_id === previousId).map((r) => r.student_id))
 
@@ -126,7 +132,7 @@ export function useClassWeek(weekId: string | undefined, previousId: string | un
       const counts = now.get(r.student_id) ?? emptyCounts()
       const status = statusOf(counts, thresholds)
       const prev = wasThere.has(r.student_id) ? statusOf(before.get(r.student_id) ?? emptyCounts(), thresholds) : undefined
-      return { id: r.student_id, name: names.get(r.student_id) ?? '', counts, status, trend: trend(status, prev) }
+      return { id: r.student_id, name: names.get(r.student_id) ?? '', counts, status, trend: trend(status, prev), absent: missed.total(r.student_id) }
     })
 
   // How many students were in each status the week before, for the KPI change line.
@@ -135,7 +141,7 @@ export function useClassWeek(weekId: string | undefined, previousId: string | un
     previousCounts = { red: 0, yellow: 0, green: 0 }
     for (const sid of wasThere) previousCounts[statusOf(before.get(sid) ?? emptyCounts(), thresholds)]++
   }
-  return { rows, weekMarks, previousCounts, loading, error, thresholds }
+  return { rows, weekMarks, missed, previousCounts, loading, error, thresholds }
 }
 
 export function useStudentHistory(studentId: string) {
@@ -147,6 +153,12 @@ export function useStudentHistory(studentId: string) {
       return { marks, weekIds: new Set(roster.map((r) => r.week_id)) }
     },
   })
+}
+
+/** The lessons a student missed, per day, over their whole history (for the statistics). */
+export function useStudentAbsences(studentId: string) {
+  const { id } = useClass()
+  return useQuery({ queryKey: [...keys.student(id, studentId), 'absences'], queryFn: () => api.fetchStudentAbsences(id, studentId) })
 }
 
 export function useImportWeek() {

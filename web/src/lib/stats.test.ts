@@ -1,4 +1,4 @@
-import { percent, studentStats, type StatMark } from './stats'
+import { partOf, percent, share, studentStats, type StatMark } from './stats'
 
 const m = (color: StatMark['color'], date: string): StatMark => ({ color, date })
 const marks = [
@@ -45,5 +45,35 @@ describe('studentStats', () => {
   it('has no data without marks', () => {
     const s = studentStats([], 'all', '2026-11-30')
     expect(s).toMatchObject({ from: null, total: 0, points: [] })
+  })
+})
+
+describe('absences in the statistics', () => {
+  const missed = [
+    { date: '2026-11-30', lessons: 2 },
+    { date: '2026-11-25', lessons: 1 },
+  ]
+
+  it('counts absences apart from the colors, out of the lessons held', () => {
+    const s = studentStats(marks, 'week', '2026-11-30', missed)
+    expect(s.total).toBe(4)
+    expect(s.absent).toBe(3)
+    expect(percent(s.counts, s.total, 'red')).toBe(25)
+    expect(share(s, 'red')).toBe(25)
+    // 3 missed out of 7 held (4 marked + 3 missed).
+    expect(share(s, 'absent')).toBeCloseTo((3 / 7) * 100)
+    expect(partOf(s, 'absent')).toEqual([3, 7])
+  })
+
+  it('a day with only absences has a point, at 100% absent', () => {
+    const s = studentStats(marks, 'week', '2026-11-30', missed)
+    const wed = s.points.find((p) => p.from === '2026-11-25')!
+    expect(wed.total).toBe(0)
+    expect(share(wed, 'absent')).toBe(100)
+    expect(share(wed, 'red')).toBeNull()
+  })
+
+  it('an absence alone starts the all-time range', () => {
+    expect(studentStats([], 'all', '2026-11-30', [{ date: '2026-10-01', lessons: 1 }]).from).toBe('2026-10-01')
   })
 })

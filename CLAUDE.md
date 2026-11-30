@@ -6,6 +6,8 @@ Traffic-light weekly behavior app for homeroom teachers. Hebrew, RTL, phone-firs
 - `web/`: React 19 + Vite 8 + Tailwind 4 + TanStack Query + React Router 7. `pnpm dev`, `pnpm dev:demo` (in-browser fake Supabase, invented data), `pnpm lint|typecheck|test|build|build:demo`.
 - `web/src/import/`: `parseWorkbook(rows)` (one export → typed file) and `combineFiles()` (checks and merges a week). Pure; tested on `fixtures/`.
 - `web/src/lib/status.ts`: the one status rule (thresholds), used by every view. Counts are aggregated in the client.
+- `web/src/lib/absence.ts`: absences (a lesson the class had with no mark for the student). The same rule is `student_absences` in SQL; keep them in step. Absences never change a status.
+- Reads of marks go page by page (`allPages` in `features/class/api.ts`): the API caps a response at 1000 rows, and a missing mark would read as an absence.
 - `web/src/demo/`: the stand-in client. `rpc.ts` is a TS port of `import_week` and `set_mark`; keep it in step with the SQL.
 - `supabase/migrations/`: RLS on every table via `is_class_teacher(class_id)`, explicit grants, no PUBLIC execute. `import_week` (uploads) and `set_mark` (one lesson from the app) are the only writes to marks; `marks.source` tells file marks from app marks.
 - `supabase/functions/admin-users/`: Edge Function for the manager's screen (create a login, set a password, delete). The only place the service role is used outside scripts. `_shared/login.mjs` holds the username rules (toLoginEmail, usernameProblem) shared with the scripts; the login screen's copy is checked against it in a test.
