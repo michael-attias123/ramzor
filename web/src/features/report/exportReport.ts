@@ -14,6 +14,7 @@ const SHAPE: Record<Color, string> = {
   green: '<circle cx="10" cy="10" r="9" fill="#15803d"/>',
 }
 const LINE = '#e5e7eb'
+const NOTE = 'צבע היום נקבע לפי הסימונים והכללים בניהול כיתה. "ידני": המורה קבע אותו. חיסור: שיעור שהתקיים בכיתה בלי סימון לתלמיד.'
 const INK = '#111827'
 const INK_2 = '#4b5563'
 
@@ -76,6 +77,10 @@ function pageNode(report: DayReport, rows: DayReportRow[], last: boolean, page: 
     const tr = el('tr', '')
     tr.append(el('td', cell('text-align:start;font-weight:500;white-space:nowrap;overflow:hidden'), r.name))
     for (const m of r.marks) {
+      if (m === 'absent') {
+        tr.append(el('td', cell(`color:${INK_2};font-size:13px;border:1px dashed #9ca3af`), 'חיסור'))
+        continue
+      }
       const td = el('td', cell(m ? `background:${TINT[m]}` : ''))
       if (m) td.append(shape(m))
       tr.append(td)
@@ -98,11 +103,16 @@ function pageNode(report: DayReport, rows: DayReportRow[], last: boolean, page: 
       tr.append(el('td', cell(`font-weight:600;color:${TEXT[t.color]}`), studentsPhrase(t.students)))
       table.append(tr)
     }
+    const tr = el('tr', '')
+    tr.append(el('td', cell(`text-align:start;font-weight:600;background:#f1f3f5`), 'סה"כ חיסורים'))
+    for (const n of report.absent.perLesson) tr.append(el('td', cell(`font-weight:600;color:${n ? INK : '#9ca3af'}`), String(n)))
+    tr.append(el('td', cell(`font-weight:600;color:${INK_2}`), studentsPhrase(report.absent.students)))
+    table.append(tr)
   }
   root.append(table)
   if (last) {
     root.append(
-      el('div', `margin-top:10px;color:${INK_2};font-size:13px`, 'צבע היום נקבע לפי הסימונים והכללים בניהול כיתה. "ידני": המורה קבע אותו.'),
+      el('div', `margin-top:10px;color:${INK_2};font-size:13px`, NOTE),
     )
   }
   return root
@@ -170,7 +180,13 @@ export async function downloadDocx(report: DayReport) {
       new d.TableRow({
         children: [
           cell([para([run(r.name)], 'start')]),
-          ...r.marks.map((m) => (m ? cell([para([run(WORD[m], { color: TEXT[m].slice(1), size: 16 })])], TINT[m]) : cell([para([])]))),
+          ...r.marks.map((m) =>
+            m === 'absent'
+              ? cell([para([run('חיסור', { color: INK_2.slice(1), size: 16 })])])
+              : m
+                ? cell([para([run(WORD[m], { color: TEXT[m].slice(1), size: 16 })])], TINT[m])
+                : cell([para([])]),
+          ),
           r.day
             ? cell(
                 [para([run(`${WORD[r.day.color]}${r.day.manual ? ' (ידני)' : ''}`, { bold: true, color: TEXT[r.day.color].slice(1) })])],
@@ -191,6 +207,14 @@ export async function downloadDocx(report: DayReport) {
       }),
   )
 
+  const absentRow = new d.TableRow({
+    children: [
+      cell([para([run('סה"כ חיסורים', { bold: true })], 'start')], '#f1f3f5'),
+      ...report.absent.perLesson.map((n) => cell([para([run(String(n), { bold: true })])])),
+      cell([para([run(studentsPhrase(report.absent.students), { bold: true, color: INK_2.slice(1) })])]),
+    ],
+  })
+
   const doc = new d.Document({
     creator: 'רמזור',
     title: title(report),
@@ -203,10 +227,10 @@ export async function downloadDocx(report: DayReport) {
           new d.Table({
             visuallyRightToLeft: true,
             width: { size: 100, type: d.WidthType.PERCENTAGE },
-            rows: [header, ...rows, ...totals],
+            rows: [header, ...rows, ...totals, absentRow],
           }),
           para([]),
-          para([run('צבע היום נקבע לפי הסימונים והכללים בניהול כיתה. "ידני": המורה קבע אותו.', { color: '4B5563' })], 'start'),
+          para([run(NOTE, { color: '4B5563' })], 'start'),
         ],
       },
     ],

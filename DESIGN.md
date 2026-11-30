@@ -371,6 +371,9 @@ A table card: the student column is sticky at the start edge, the lessons scroll
 ### Student Statistics
 Range presets (2×2 on a phone, one row from sm up) and the color choice sit above everything they scope. The share is the one hero figure (3rem, semibold), with the counts and the other two colors' shares in caption text beside their shapes. The line chart is one series: a 2px line in the chosen color (yellow uses its own amber line token so the line keeps 3:1 on white), a 10% wash under it, hairline grid at 0, 50 and 100%, the newest value labelled at its end dot. Time runs right to left like the week strip. A period with no marked lesson breaks the line. Hover or arrow keys move a crosshair with a tooltip (value first, then the period and counts); a "הצגה כטבלה" disclosure holds the same numbers.
 
+### Absence
+An absence is no traffic-light color: a dashed slate outline, never a tint. In the daily class list a chip with a crossed-out person and the lesson number (one chip, "חיסור כל היום", for a whole day), ordered by lesson among the mark chips; in the week grid a dashed cell with "ח" and a legend line under the grid; on the daily lessons a small "חיסור" under the lesson name; in the day report a dashed cell reading "חיסור" and a "סה״כ חיסורים" row on the sunken gray; in the statistics a fourth choice, drawn in the secondary ink.
+
 ### Toast
 A dark housing-colored chip at the bottom center, 12px radius, white text with a green check, announced politely to screen readers. It slides up 8px and fades in over 260ms (`cubic-bezier(0.16, 1, 0.3, 1)`) only when the user has not asked for reduced motion, and leaves after 4 seconds.
 

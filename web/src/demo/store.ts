@@ -7,7 +7,8 @@ import { createEmptyClass, createSeed, DEMO_CLASS, DEMO_TEACHER } from './seed'
 export type Row = Record<string, any>
 export type Db = Record<string, Row[]>
 
-const DB_KEY = 'ramzor-demo-db-v2'
+// v3: the sample class has a mark in every lesson, so an empty one reads as an absence.
+const DB_KEY = 'ramzor-demo-db-v3'
 const SESSION_KEY = 'ramzor-demo-signed-in'
 
 export function read(key: string): string | null {

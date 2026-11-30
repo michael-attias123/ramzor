@@ -1,10 +1,11 @@
-import { useDeferredValue, useState } from 'react'
+import { useDeferredValue, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowDown, ArrowUp, FileUp, PencilLine, Search, Table2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, FileUp, PencilLine, Search, Table2, UserX, X } from 'lucide-react'
 import { STATUS_ORDER, countMarks, emptyCounts, type Counts, type Status } from '@/lib/status'
 import { cn } from '@/lib/cn'
 import { toISO, todayISO } from '@/lib/dates'
-import { dayMonth, dayName } from '@/lib/format'
+import { dayMonth, dayName, missesPhrase } from '@/lib/format'
+import { absencePhrase } from '@/lib/absence'
 import { STATUS_WORD, StatusBadge, StatusShape } from '@/components/ui/StatusBadge'
 import { ErrorNote } from '@/components/ui/Section'
 import { Button } from '@/components/ui/Button'
@@ -22,7 +23,7 @@ const uploadedOn = { format: (d: Date) => dayMonth(toISO(d)) }
 
 export function ClassPage() {
   const { weeks, list, week, previous, index, select } = useSelectedWeek()
-  const { rows, weekMarks, previousCounts, loading, error } = useClassWeek(week?.id, previous?.id)
+  const { rows, weekMarks, missed, previousCounts, loading, error } = useClassWeek(week?.id, previous?.id)
   const { view, setView, day, setDay } = useView(week?.starts_on, weekMarks.map((m) => m.day))
   const dayRule = useDayRule()
   const { manual } = useDayColors(week?.id)
@@ -136,6 +137,7 @@ export function ClassPage() {
                   <span className={COUNT_COL}>אדום</span>
                   <span className={COUNT_COL}>צהוב</span>
                   <span className={COUNT_COL}>ירוק</span>
+                  <span className={COUNT_COL}>חיסור</span>
                   <span className={TREND_COL}>מגמה</span>
                   <span className={STATUS_COL}>סטטוס</span>
                 </div>
@@ -143,7 +145,15 @@ export function ClassPage() {
                 <ul>
                   {shown.map((r) =>
                     daily ? (
-                      <DayRow key={r.id} row={r} marks={dayMarks.filter((m) => m.student_id === r.id)} color={colorOf(r.id, day)} search={search} />
+                      <DayRow
+                        key={r.id}
+                        row={r}
+                        marks={dayMarks.filter((m) => m.student_id === r.id)}
+                        absent={missed.on(r.id, day)}
+                        held={missed.held(day)}
+                        color={colorOf(r.id, day)}
+                        search={search}
+                      />
                     ) : (
                       <StudentRow key={r.id} row={r} search={search} />
                     ),
@@ -207,13 +217,17 @@ function StudentRow({ row, search }: { row: StudentWeek; search: string }) {
           <span className="block truncate text-lg font-medium" title={row.name}>{row.name}</span>
           {/* Phone: one quiet line under the name. */}
           <span className="flex flex-wrap items-center gap-x-2 text-[0.95rem] text-ink-2 sm:hidden">
-            <span>{countsLine(row.counts)}</span>
+            <span>{countsLine(row.counts)}{row.absent > 0 && ` · ${missesPhrase(row.absent)}`}</span>
             <Trend trend={row.trend} />
           </span>
         </span>
         <CountCell n={row.counts.red} status="red" />
         <CountCell n={row.counts.yellow} status="yellow" />
         <CountCell n={row.counts.green} status="green" />
+        <span className={cn('hidden sm:block', COUNT_COL)}>
+          {row.absent ? <span className="num font-semibold text-ink-2">{row.absent}</span> : <span aria-hidden className="text-ink-3">–</span>}
+          <span className="sr-only"> {row.absent ? '' : '0 '}חיסורים</span>
+        </span>
         <span className={cn('hidden sm:block', TREND_COL)}>
           <Trend trend={row.trend} />
         </span>
@@ -237,8 +251,18 @@ function byDay(onDay: (id: string) => Counts) {
 const CHIP_TONE = { red: 'bg-red-tint text-red-text', yellow: 'bg-yellow-tint text-yellow-text', green: 'bg-green-tint text-green-text' } as const
 
 /** A student on one day: the name, and one chip per marked lesson (shape and lesson number). */
-function DayRow({ row, marks, color, search }: { row: StudentWeek; marks: MarkRow[]; color: DayColor | null; search: string }) {
+function DayRow({ row, marks, absent, held, color, search }: {
+  row: StudentWeek
+  marks: MarkRow[]
+  /** Lessons the class had with no mark for this student; held: every lesson the class had. */
+  absent: number[]
+  held: number[]
+  color: DayColor | null
+  search: string
+}) {
   const sorted = [...marks].sort((a, b) => a.lesson - b.lesson)
+  // A whole day missed reads as one chip, not eight.
+  const allDay = absent.length > 1 && absent.length === held.length
   return (
     <li className="border-b border-line last:border-b-0">
       <Link
@@ -247,13 +271,20 @@ function DayRow({ row, marks, color, search }: { row: StudentWeek; marks: MarkRo
       >
         <span className="flex min-w-0 flex-1 flex-col gap-1.5">
         <span className="block truncate text-lg font-medium" title={row.name}>{row.name}</span>
-        {sorted.length === 0 ? (
+        {sorted.length === 0 && absent.length === 0 ? (
           <span className="text-[0.95rem] text-ink-2">אין סימונים</span>
         ) : (
           <span className="flex flex-wrap gap-1.5">
+            {allDay ? (
+              <AbsenceChip label="חיסור כל היום" spoken={absencePhrase(absent, held)} />
+            ) : (
+              // Ordered by lesson among the marks (flex order), so the chips read as the day went.
+              absent.map((l) => <AbsenceChip key={`absent-${l}`} order={l} label={<span className="num">{l}</span>} spoken={`חיסור בשיעור ${l}`} />)
+            )}
             {sorted.map((m) => (
               <span
                 key={`${m.color}-${m.lesson}`}
+                style={{ order: m.lesson }}
                 className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.9rem] font-medium', CHIP_TONE[m.color])}
               >
                 <StatusShape status={m.color} size={13} />
@@ -267,6 +298,17 @@ function DayRow({ row, marks, color, search }: { row: StudentWeek; marks: MarkRo
         {color && <DayColorBadge value={color} className="shrink-0" />}
       </Link>
     </li>
+  )
+}
+
+/** An absence among the day's chips: no traffic-light color, a dashed outline and a crossed-out person. */
+function AbsenceChip({ label, spoken, order = 0 }: { label: ReactNode; spoken: string; order?: number }) {
+  return (
+    <span style={{ order }} className="inline-flex items-center gap-1 rounded-full border border-dashed border-ink-3 px-2 py-0.5 text-[0.9rem] font-medium text-ink-2">
+      <UserX size={14} aria-hidden />
+      <span aria-hidden>{label}</span>
+      <span className="sr-only">{spoken}</span>
+    </span>
   )
 }
 

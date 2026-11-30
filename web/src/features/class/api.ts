@@ -83,17 +83,37 @@ export async function fetchStudents(classId: string): Promise<StudentRow[]> {
   return unwrap(await supabase.from('students').select('id, full_name').eq('class_id', classId).order('full_name')) as StudentRow[]
 }
 
+// The API returns at most 1000 rows a request (max_rows), and a class's week
+// of marks can pass that: about 40 students × 8 lessons × 5 days. A mark cut
+// off would read as an absence, so marks are read page by page.
+const PAGE = 1000
+async function allPages<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
+  const rows: T[] = []
+  for (let from = 0; ; from += PAGE) {
+    const part = unwrap(await page(from, from + PAGE - 1)) ?? []
+    rows.push(...part)
+    if (part.length < PAGE) return rows
+  }
+}
+
 export async function fetchMarks(classId: string, weekIds: string[]): Promise<MarkRow[]> {
   if (weekIds.length === 0) return []
-  return unwrap(
-    await supabase.from('marks').select('week_id, student_id, color, day, lesson').eq('class_id', classId).in('week_id', weekIds),
-  ) as MarkRow[]
+  return allPages<MarkRow>((from, to) =>
+    supabase.from('marks').select('week_id, student_id, color, day, lesson').eq('class_id', classId).in('week_id', weekIds).order('id').range(from, to),
+  )
 }
 
 export async function fetchStudentMarks(classId: string, studentId: string): Promise<MarkRow[]> {
-  return unwrap(
-    await supabase.from('marks').select('week_id, student_id, color, day, lesson').eq('class_id', classId).eq('student_id', studentId),
-  ) as MarkRow[]
+  return allPages<MarkRow>((from, to) =>
+    supabase.from('marks').select('week_id, student_id, color, day, lesson').eq('class_id', classId).eq('student_id', studentId).order('id').range(from, to),
+  )
+}
+
+/** A student's absences per day over their whole history (student_absences, the rule in lib/absence.ts). */
+export async function fetchStudentAbsences(classId: string, studentId: string): Promise<{ day: string; lessons: number }[]> {
+  return allPages<{ day: string; lessons: number }>((from, to) =>
+    supabase.rpc('student_absences', { p_class_id: classId, p_student_id: studentId }).range(from, to),
+  )
 }
 
 export async function fetchRoster(classId: string, weekIds: string[]): Promise<RosterRow[]> {

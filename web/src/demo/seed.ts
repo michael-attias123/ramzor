@@ -79,12 +79,19 @@ export function createSeed(): Db {
         marks.push({ week_id: week.id, class_id: DEMO_CLASS, student_id: student.id, color, day, lesson })
         return true
       }
+      // As in the exports, a student who was there has a mark in every lesson,
+      // green unless it was yellow or red; a lesson with none is an absence. A
+      // few lessons, and now and then a whole day, are missed.
       const someDay = () => addDays(week.starts_on, rand(5))
+      if (rand(9) === 0) {
+        const day = someDay()
+        for (let l = 1; l <= 7; l++) used.add(`${day}|${l}`)
+      }
+      for (let k = rand(3); k > 0; k--) used.add(`${someDay()}|${1 + rand(7)}`)
       const [red, yellow] = p
       for (let n = 0; n < red; ) if (add('red', someDay(), 1 + rand(7))) n++
       for (let n = 0; n < yellow; ) if (add('yellow', someDay(), 1 + rand(7))) n++
-      const green = 1 + rand(5)
-      for (let n = 0; n < green; ) if (add('green', someDay(), 1 + rand(7))) n++
+      for (let d = 0; d < 5; d++) for (let l = 1; l <= 7; l++) add('green', addDays(week.starts_on, d), l)
     })
   })
   return {

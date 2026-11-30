@@ -1,6 +1,7 @@
 // TypeScript port of import_week and set_mark (supabase/migrations/) for the
 // demo build. Keep the guards and behaviour in step with the SQL.
 import { addDays, weekStart } from '@/lib/dates'
+import { absences } from '@/lib/absence'
 import { isClassTeacher } from './client'
 import { currentUserId, db, uuid } from './store'
 
@@ -157,7 +158,20 @@ export function setDayColor(args: Record<string, unknown>): null {
   return null
 }
 
+/** public.student_absences(): lessons missed per day, over the weeks the student was on the class list. */
+export function studentAbsences(args: Record<string, unknown>): { day: string; lessons: number }[] {
+  const classId = args.p_class_id as string
+  const studentId = args.p_student_id as string
+  if (!isClassTeacher(classId)) return []
+  const weeks = new Set(db.week_students.filter((r) => r.class_id === classId && r.student_id === studentId).map((r) => r.week_id))
+  const marks = db.marks.filter((m) => m.class_id === classId && weeks.has(m.week_id))
+  const missed = absences(marks as { student_id: string; day: string | null; lesson: number; week_id: string }[])
+  const days = [...new Set(marks.flatMap((m) => (m.day ? [m.day as string] : [])))].sort()
+  return days.map((day) => ({ day, lessons: missed.on(studentId, day).length })).filter((r) => r.lessons > 0)
+}
+
 export const RPCS: Record<string, (args: Record<string, unknown>) => unknown> = {
+  student_absences: studentAbsences,
   import_week: importWeek,
   set_mark: setMark,
   set_day_color: setDayColor,

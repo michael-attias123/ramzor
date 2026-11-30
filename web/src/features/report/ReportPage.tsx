@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { FileDown, FileText } from 'lucide-react'
+import { FileDown, FileText, UserX } from 'lucide-react'
 import type { Color } from '@/import/types'
 import { buildDayReport, type DayReport } from '@/lib/report'
 import { dayColorsOf } from '@/lib/dayColor'
@@ -94,7 +94,7 @@ export function ReportPage() {
           {!marked && <p className="text-ink-2">אין סימונים ביום הזה, אז אין לו גם צבע יום.</p>}
           <ReportTable report={report} />
           <p className="text-[0.95rem] text-ink-2">
-            צבע היום נקבע לפי הסימונים והכללים בניהול כיתה. יד ליד הצבע: המורה קבע אותו בדף התלמיד. הקבצים נוצרים במכשיר הזה ולא נשלחים לשום מקום.
+            צבע היום נקבע לפי הסימונים והכללים בניהול כיתה. יד ליד הצבע: המורה קבע אותו בדף התלמיד. חיסור: שיעור שהתקיים בכיתה בלי סימון לתלמיד, והוא לא משנה את הצבע. הקבצים נוצרים במכשיר הזה ולא נשלחים לשום מקום.
           </p>
         </>
       )}
@@ -130,7 +130,11 @@ function ReportTable({ report }: { report: DayReport }) {
               </th>
               {r.marks.map((m, i) => (
                 <td key={i} className="p-0.5">
-                  {m ? (
+                  {m === 'absent' ? (
+                    <span className="flex h-8 items-center justify-center rounded-md border border-dashed border-ink-3 text-[0.8rem] font-medium text-ink-2">
+                      חיסור<span className="sr-only"> בשיעור {report.lessons[i]}</span>
+                    </span>
+                  ) : m ? (
                     <span role="img" aria-label={`${STATUS_WORD[m]} בשיעור ${report.lessons[i]}`} className={cn('flex h-8 items-center justify-center rounded-md', TINT[m])}>
                       <StatusShape status={m} size={16} />
                     </span>
@@ -160,6 +164,18 @@ function ReportTable({ report }: { report: DayReport }) {
               </td>
             </tr>
           ))}
+          <tr className="border-t border-line">
+            <th scope="row" className="sticky start-0 z-10 bg-sunk px-3 py-2 text-start font-semibold text-ink">
+              <span className="flex items-center gap-1.5 whitespace-nowrap">
+                <UserX size={16} aria-hidden />
+                סה״כ חיסורים
+              </span>
+            </th>
+            {report.absent.perLesson.map((n, i) => (
+              <td key={i} className={cn('num py-2 font-semibold', n ? 'text-ink' : 'text-ink-3')}>{n}</td>
+            ))}
+            <td className="py-2 font-semibold whitespace-nowrap text-ink-2">{studentsPhrase(report.absent.students)}</td>
+          </tr>
         </tfoot>
       </table>
     </div>

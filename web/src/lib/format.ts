@@ -26,6 +26,9 @@ export function lessonsPhrase(lessons: number[]): string {
 }
 
 /** "תלמיד אחד", "3 תלמידים", "אין תלמידים" */
+/** "חיסור אחד", "3 חיסורים". */
+export const missesPhrase = (n: number) => (n === 1 ? 'חיסור אחד' : `${n} חיסורים`)
+
 export const studentsPhrase = (n: number) => (n === 0 ? 'אין תלמידים' : n === 1 ? 'תלמיד אחד' : `${n} תלמידים`)
 
 /** Hebrew list: "א, ב ו־ג" */
