@@ -17,6 +17,9 @@ import { DayTabs } from '@/features/marks/DayTabs'
 import { ViewToggle } from '@/features/marks/ViewToggle'
 import { SummaryCards } from './SummaryCards'
 import { WeekSwitcher } from './WeekSwitcher'
+import { ShareDayButton } from '@/features/share/ShareDayButton'
+import { dayCard } from '@/lib/dayCard'
+import { useClass } from '@/app/ClassContext'
 
 const collator = new Intl.Collator('he')
 const uploadedOn = { format: (d: Date) => dayMonth(toISO(d)) }
@@ -151,6 +154,7 @@ export function ClassPage() {
                         marks={dayMarks.filter((m) => m.student_id === r.id)}
                         absent={missed.on(r.id, day)}
                         held={missed.held(day)}
+                        day={day}
                         color={colorOf(r.id, day)}
                         search={search}
                       />
@@ -251,23 +255,25 @@ function byDay(onDay: (id: string) => Counts) {
 const CHIP_TONE = { red: 'bg-red-tint text-red-text', yellow: 'bg-yellow-tint text-yellow-text', green: 'bg-green-tint text-green-text' } as const
 
 /** A student on one day: the name, and one chip per marked lesson (shape and lesson number). */
-function DayRow({ row, marks, absent, held, color, search }: {
+function DayRow({ row, marks, absent, held, day, color, search }: {
   row: StudentWeek
   marks: MarkRow[]
   /** Lessons the class had with no mark for this student; held: every lesson the class had. */
   absent: number[]
   held: number[]
+  day: string
   color: DayColor | null
   search: string
 }) {
+  const cls = useClass()
   const sorted = [...marks].sort((a, b) => a.lesson - b.lesson)
   // A whole day missed reads as one chip, not eight.
   const allDay = absent.length > 1 && absent.length === held.length
   return (
-    <li className="border-b border-line last:border-b-0">
+    <li className="flex items-center border-b border-line last:border-b-0">
       <Link
         to={`/student/${row.id}${search}`}
-        className="flex min-h-16 items-center gap-3 px-4 py-3 hover:bg-sunk focus-visible:-outline-offset-3"
+        className="flex min-h-16 min-w-0 flex-1 items-center gap-3 py-3 ps-4 pe-2 hover:bg-sunk focus-visible:-outline-offset-3"
       >
         <span className="flex min-w-0 flex-1 flex-col gap-1.5">
         <span className="block truncate text-lg font-medium" title={row.name}>{row.name}</span>
@@ -297,6 +303,12 @@ function DayRow({ row, marks, absent, held, color, search }: {
         </span>
         {color && <DayColorBadge value={color} className="shrink-0" />}
       </Link>
+      {/* Outside the link: sharing the day, for WhatsApp, instead of a cropped screenshot. */}
+      <ShareDayButton
+        icon
+        className="me-1.5"
+        card={dayCard({ className: cls.name, name: row.name, day, marks, absent, held, dayColor: color })}
+      />
     </li>
   )
 }

@@ -142,7 +142,16 @@ export async function importWeek(classId: string, week: ParsedWeek): Promise<str
       p_ends_on: week.endsOn,
       p_colors: week.colors,
       p_students: week.students.map((s) => ({ national_id: s.nationalId, full_name: s.fullName })),
-      p_marks: week.marks.map((m) => ({ national_id: m.nationalId, color: m.color, day: m.day, lesson: m.lesson })),
+      // Without an ID (a "ריכוז התנהגות" file) a mark names its student.
+      p_marks: week.marks.map((m) => ({
+        national_id: m.nationalId,
+        ...(m.nationalId ? {} : { full_name: m.fullName }),
+        color: m.color,
+        day: m.day,
+        lesson: m.lesson,
+      })),
+      // Days to clear even with no marks in the upload; the days of its marks are cleared anyway.
+      p_days: week.coverDays ?? [],
     }),
   ) as string
 }

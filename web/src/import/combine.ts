@@ -1,4 +1,4 @@
-import { COLOR_LABEL, COLORS, type Color, type ParsedFile, type ParsedStudent, type ParsedWeek } from './types'
+import { COLOR_LABEL, COLORS, studentKey, type Color, type ParsedFile, type ParsedStudent, type ParsedWeek, type SubjectCounts } from './types'
 import { ImportError } from './parseWorkbook'
 import { addDays } from '@/lib/dates'
 
@@ -21,6 +21,11 @@ export function combineFiles(files: ParsedFile[], teacherClass: string): Combine
     }
   }
 
+  const dateless = files.filter((f) => f.dateless)
+  if (dateless.length && dateless.length !== files.length) {
+    throw new ImportError('אפשר להעלות יחד רק קבצים מאותו סוג: טבלה שבועית, או ריכוז התנהגות')
+  }
+
   const [first] = files
   for (const f of files) {
     if (f.className !== first.className) {
@@ -38,7 +43,7 @@ export function combineFiles(files: ParsedFile[], teacherClass: string): Combine
   if (addDays(first.startsOn, 6) !== first.endsOn) throw new ImportError('טווח התאריכים בקובץ אינו שבוע אחד')
 
   const students = new Map<string, ParsedStudent>()
-  for (const f of files) for (const s of f.students) if (!students.has(s.nationalId)) students.set(s.nationalId, s)
+  for (const f of files) for (const s of f.students) if (!students.has(studentKey(s))) students.set(studentKey(s), s)
 
   const colors = COLORS.filter((c) => files.some((f) => f.color === c))
   const missing = COLORS.filter((c) => !colors.includes(c))
@@ -57,9 +62,36 @@ export function combineFiles(files: ParsedFile[], teacherClass: string): Combine
       undated: COLORS.flatMap((c) =>
         files.filter((f) => f.color === c && f.undated).map((f) => ({ color: c, suggestedDay: f.suggestedDay ?? onlyDatedDay(files) })),
       ),
+      ...(dateless.length ? { dateless: { suggestedDay: first.suggestedDay ?? first.startsOn, subjects: mergeSubjects(files) } } : {}),
     },
     notes,
   }
+}
+
+/**
+ * The subjects of the color files, by name, in the files' order: a subject
+ * only one file has (no green in it, say) goes after the one before it there.
+ */
+function mergeSubjects(files: ParsedFile[]): SubjectCounts[] {
+  const ordered = [...files].sort((a, b) => (b.subjects?.length ?? 0) - (a.subjects?.length ?? 0))
+  const names: string[] = []
+  for (const f of ordered) {
+    let after = -1
+    for (const s of f.subjects ?? []) {
+      const at = names.indexOf(s.name)
+      if (at >= 0) after = at
+      else names.splice(++after, 0, s.name)
+    }
+  }
+  return names.map((name) => {
+    const counts: SubjectCounts['counts'] = {}
+    for (const f of files) {
+      for (const [key, n] of Object.entries(f.subjects?.find((s) => s.name === name)?.counts ?? {})) {
+        counts[key] = { ...counts[key], [f.color]: n }
+      }
+    }
+    return { name, counts }
+  })
 }
 
 /**
@@ -76,6 +108,8 @@ export function withPickedDays(week: ParsedWeek, days: Partial<Record<Color, str
     ...week,
     marks: week.marks.map((m) => (m.day === null && days[m.color] ? { ...m, day: days[m.color]! } : m)),
     undated: [],
+    // A picked day is covered even if its file had no marks: what was there from an earlier upload goes.
+    coverDays: [...new Set([...(week.coverDays ?? []), ...week.undated.flatMap(({ color }) => (days[color] ? [days[color]!] : []))])],
   }
 }
 

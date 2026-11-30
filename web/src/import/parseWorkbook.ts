@@ -1,5 +1,5 @@
-import { addDays, weekday } from '@/lib/dates'
-import { COLOR_LABEL, type Color, type ParsedFile, type ParsedMark, type ParsedStudent } from './types'
+import { addDays, todayISO, weekday } from '@/lib/dates'
+import { COLOR_LABEL, studentKey, type Color, type ParsedFile, type ParsedMark, type ParsedStudent } from './types'
 
 /** Every error a teacher can see is one plain Hebrew sentence. */
 export class ImportError extends Error {
@@ -58,8 +58,14 @@ interface Column {
   day: string | null
 }
 
+/** A name as the files write it, with spaces tidied, so the two formats match. */
+export const tidyName = (name: string) => name.normalize('NFC').replace(/\s+/g, ' ').trim()
+
 /**
- * Reads one export (the first sheet, as rows of cells) into a typed file.
+ * Reads one export (the first sheet, as rows of cells) into a typed file:
+ * the weekly table ("טבלת התנהגות שבועית"), or the per-subject summary
+ * ("ריכוז התנהגות לתלמיד", parseSummary).
+ *
  * Weekly: for each day a "DD/MM/YYYY (א׳)" header, followed by that day's
  * lesson columns, so every mark has its day. Daily, or any file whose lesson
  * columns have no date above them: the marks have no day yet (`undated`), and
@@ -68,7 +74,10 @@ interface Column {
 export function parseWorkbook(rows: unknown[][]): ParsedFile {
   const title = text(rows[0]?.[0])
   const match = title.match(TITLE)
-  if (!match) throw new ImportError(NOT_A_RAMZOR_FILE)
+  if (!match) {
+    if (SUMMARY_TITLE.test(title)) return parseSummary(rows, title)
+    throw new ImportError(NOT_A_RAMZOR_FILE)
+  }
   const [, className, colorLabel, from, to] = match
   const color = COLOR_BY_LABEL[colorLabel]
   let startsOn = toISO(from)
@@ -119,7 +128,7 @@ export function parseWorkbook(rows: unknown[][]): ParsedFile {
   for (const row of rows.slice(headerIndex + 1)) {
     if (!row || !text(row[idCol])) continue
     const nationalId = normalizeNationalId(row[idCol])
-    const fullName = text(row[nameCol]).replace(/\s+/g, ' ')
+    const fullName = tidyName(text(row[nameCol]))
     if (!nationalId || !fullName) throw new ImportError(NOT_A_RAMZOR_FILE)
     if (seen.has(nationalId)) continue
     seen.add(nationalId)
@@ -131,4 +140,81 @@ export function parseWorkbook(rows: unknown[][]): ParsedFile {
   if (students.length === 0) throw new ImportError('בקובץ הזה אין תלמידים')
 
   return { className: className.trim(), color, startsOn, endsOn, students, marks, undated, suggestedDay }
+}
+
+// "ריכוז התנהגות לתלמיד- הקבוצה הירוקה", "... - קבוצה אדומה"
+const SUMMARY_TITLE = /ריכוז\s+התנהגות/
+const SUMMARY_COLOR: [RegExp, Color][] = [
+  [/ירו?ק/, 'green'],
+  [/צהו?ב/, 'yellow'],
+  // "אדומה": a plain מ, not the final ם.
+  [/אדו?[םמ]/, 'red'],
+]
+// A cell: "ירוק: 2", or just the number.
+const SUMMARY_CELL = /^(?:(ירוק|צהוב|אדום)\s*:\s*)?(\d{1,2})$/
+
+/**
+ * "ריכוז התנהגות לתלמיד": one color, one column per subject ("אנגלית - the
+ * teachers"), and in each cell how many marks of that color the student got
+ * in it, e.g. "ירוק: 2". No dates, no ID numbers and no lesson numbers: the
+ * file covers one day, the teacher picks which (today by default), and which
+ * lessons each subject was, in the upload preview (import/subjects.ts).
+ */
+function parseSummary(rows: unknown[][], title: string): ParsedFile {
+  const color = SUMMARY_COLOR.find(([re]) => re.test(title.replace(SUMMARY_TITLE, '')))?.[1]
+  if (!color) throw new ImportError(NOT_A_RAMZOR_FILE)
+
+  const headerIndex = rows.findIndex((row) => {
+    const cells = (row ?? []).map(text)
+    return cells.includes('שם התלמיד') && cells.includes('כיתה')
+  })
+  if (headerIndex < 0) throw new ImportError(NOT_A_RAMZOR_FILE)
+  const header = rows[headerIndex].map(text)
+  const nameCol = header.indexOf('שם התלמיד')
+  const classCol = header.indexOf('כיתה')
+  const gradeCol = header.indexOf('שכבה')
+  const fixed = [header.indexOf("מס'"), nameCol, classCol, gradeCol].filter((i) => i >= 0)
+  const firstSubject = Math.max(...fixed) + 1
+  const subjectCols = header.map((h, i) => ({ h, i })).filter(({ h, i }) => i >= firstSubject && h)
+  if (subjectCols.length === 0) throw new ImportError(NOT_A_RAMZOR_FILE)
+
+  const subjects = subjectCols.map(({ h }) => ({ name: h.replace(/\s+/g, ' '), counts: {} as Record<string, number> }))
+  const students: ParsedStudent[] = []
+  const seen = new Set<string>()
+  let className = ''
+  for (const row of rows.slice(headerIndex + 1)) {
+    const fullName = tidyName(text(row?.[nameCol]))
+    if (!fullName) continue
+    if (seen.has(fullName)) throw new ImportError(`בקובץ יש שני תלמידים בשם ${fullName}, ואין בו מספרי זהות להבדיל ביניהם`)
+    seen.add(fullName)
+    students.push({ nationalId: null, fullName })
+    if (!className) className = `${gradeCol >= 0 ? text(row[gradeCol]) : ''}${text(row[classCol])}`.replace(/\s/g, '')
+    subjectCols.forEach(({ i }, k) => {
+      const cell = text(row[i])
+      if (!cell) return
+      const m = cell.match(SUMMARY_CELL)
+      if (!m || (m[1] && SUMMARY_COLOR.find(([re]) => re.test(m[1]))?.[1] !== color)) throw new ImportError(NOT_A_RAMZOR_FILE)
+      const n = Number(m[2])
+      if (n > 12) throw new ImportError(NOT_A_RAMZOR_FILE)
+      if (n > 0) subjects[k].counts[studentKey({ nationalId: null, fullName })] = n
+    })
+  }
+  if (students.length === 0) throw new ImportError('בקובץ הזה אין תלמידים')
+  if (!className) throw new ImportError(NOT_A_RAMZOR_FILE)
+
+  // One day; until the teacher picks it, today, in today's week.
+  const day = todayISO()
+  const startsOn = addDays(day, -weekday(day))
+  return {
+    className,
+    color,
+    startsOn,
+    endsOn: addDays(startsOn, 6),
+    students,
+    marks: [],
+    undated: false,
+    suggestedDay: day,
+    dateless: true,
+    subjects,
+  }
 }

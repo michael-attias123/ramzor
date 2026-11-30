@@ -63,4 +63,46 @@ async function dayFile(name, color, marks, lessons) {
 await dayFile('green', 'ירוק', GREEN, [1, 2, 3, 4, 5, 6, 7])
 await dayFile('yellow', 'צהוב', YELLOW, [1, 2, 3, 4, 5, 6, 7])
 await dayFile('red', 'אדום', RED, [0, 1, 2, 3, 4, 5, 6, 7])
-console.log('fixtures: green.xlsx yellow.xlsx red.xlsx')
+
+// "ריכוז התנהגות לתלמיד": one day, one column per subject, and in each cell
+// how many marks of the file's color the student got in it ("ירוק: 2"). No
+// dates, no ID numbers, no lesson numbers. The subject next to the names is
+// the day's first lessons. Invented subjects and teachers.
+const SUBJECTS = ['אנגלית - מורה א', 'ספורט - מורה ב', 'לשון - מורה ג', 'מתמטיקה - מורה ד']
+const LESSONS = [2, 1, 1, 2]
+// [student, subject, yellow, red]; everyone else is green in every lesson.
+const NOT_GREEN = [[1, 0, 0, 1], [1, 3, 1, 1], [3, 2, 1, 0], [6, 0, 1, 0], [9, 3, 0, 2], [11, 2, 0, 1]]
+// [student, subject, lessons missed]; student 13 missed the whole day.
+const MISSED = [[4, 0, 1], [8, 3, 1], ...SUBJECTS.map((_, k) => [13, k, LESSONS[k]])]
+const SUMMARY_TITLE = { green: 'ריכוז התנהגות לתלמיד- הקבוצה הירוקה', yellow: 'ריכוז התנהגות לתלמיד-הקבוצה הצהובה', red: 'ריכוז התנהגות לתלמיד- קבוצה אדומה' }
+const SUMMARY_WORD = { green: 'ירוק', yellow: 'צהוב', red: 'אדום' }
+
+function summaryCount(color, i, k) {
+  const off = NOT_GREEN.find(([si, sk]) => si === i && sk === k)
+  const yellow = off?.[2] ?? 0
+  const red = off?.[3] ?? 0
+  if (color === 'yellow') return yellow
+  if (color === 'red') return red
+  const missed = MISSED.find(([si, sk]) => si === i && sk === k)?.[2] ?? 0
+  return LESSONS[k] - yellow - red - missed
+}
+
+async function summaryFile(color) {
+  // A subject with no marks of this color at all is left out, as the real export does.
+  const subjects = SUBJECTS.map((name, k) => ({ name, k })).filter(({ k }) => STUDENTS.some((_, i) => summaryCount(color, i, k) > 0))
+  const rows = [
+    [s(SUMMARY_TITLE[color])],
+    [s('')],
+    [s("מס'"), s('שם התלמיד'), s('שכבה'), s('כיתה'), ...subjects.map(({ name }) => s(name))],
+    ...STUDENTS.map(([, full], i) => [
+      s(i + 1), s(full), s('ח'), s('1'),
+      ...subjects.map(({ k }) => {
+        const n = summaryCount(color, i, k)
+        return n > 0 ? s(`${SUMMARY_WORD[color]}: ${n}`) : null
+      }),
+    ]),
+  ]
+  await writeXlsxFile(rows, { sheet: 'ריכוז התנהגות' }).toFile(`${out}summary-${color}.xlsx`)
+}
+for (const color of ['green', 'yellow', 'red']) await summaryFile(color)
+console.log('fixtures: green.xlsx yellow.xlsx red.xlsx summary-{green,yellow,red}.xlsx')
