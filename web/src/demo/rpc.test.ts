@@ -1,6 +1,6 @@
 import { db, setSignedIn } from './store'
 import { importWeek } from './rpc'
-import { DEMO_CLASS } from './seed'
+import { DEMO_CLASS, createEmptyClass } from './seed'
 
 const args = (over: Record<string, unknown> = {}) => ({
   p_class_id: DEMO_CLASS,
@@ -39,6 +39,27 @@ describe('demo import_week', () => {
     expect(() => importWeek(args({ p_marks: [{ national_id: '204518732', color: 'green', day: null, lesson: 13 }] }))).toThrow()
     expect(() => importWeek(args({ p_marks: [{ national_id: '204518732', color: 'red', day: null, lesson: 1 }] }))).toThrow()
     expect(() => importWeek(args({ p_marks: [{ national_id: '204518732', color: 'green', day: '2026-12-06', lesson: 1 }] }))).toThrow()
+  })
+
+  it('imports into an empty class started from scratch', () => {
+    const before = structuredClone(db)
+    const replace = (next: typeof db) => {
+      for (const key of Object.keys(db)) delete db[key]
+      Object.assign(db, next)
+    }
+    const fresh = createEmptyClass('יא2')
+    replace(fresh)
+    try {
+      const classId = fresh.classes[0].id
+      const weekId = importWeek(args({ p_class_id: classId }))
+      expect(db.weeks).toEqual([expect.objectContaining({ id: weekId, class_id: classId, starts_on: '2026-11-29' })])
+      expect(db.students.map((s) => s.full_name)).toEqual(['בן דוד יואב'])
+      expect(db.marks).toHaveLength(2)
+      // The sample class is gone, so its id is refused.
+      expect(() => importWeek(args({ p_class_id: DEMO_CLASS }))).toThrow('not a teacher')
+    } finally {
+      replace(before)
+    }
   })
 
   it('accepts green and yellow with or without a day', () => {

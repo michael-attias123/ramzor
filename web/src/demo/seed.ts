@@ -87,3 +87,17 @@ export function createSeed(): Db {
     marks,
   }
 }
+
+/** One empty class with the default thresholds: the demo's "start from scratch". */
+export function createEmptyClass(name: string): Db {
+  const id = crypto.randomUUID()
+  return {
+    classes: [{ id, name, created_at: new Date().toISOString() }],
+    class_teachers: [{ class_id: id, user_id: DEMO_TEACHER }],
+    class_settings: [{ class_id: id, red_min_red: 3, yellow_min_red: 1, yellow_min_yellow: 2 }],
+    students: [],
+    weeks: [],
+    week_students: [],
+    marks: [],
+  }
+}

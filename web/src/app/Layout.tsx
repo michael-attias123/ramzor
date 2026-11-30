@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { isDemo } from '@/lib/supabase'
+import { demoTools, isDemo } from '@/lib/supabase'
 import { cn } from '@/lib/cn'
 import { useClass } from './ClassContext'
 
@@ -29,7 +29,9 @@ export function Layout() {
       <header className="border-b border-line bg-shell pt-safe text-shell-ink">
         {isDemo && (
           <p className="bg-action/10 px-4 py-1.5 text-center text-[0.95rem] text-ink">
-            גרסת הדגמה: כל השמות והנתונים בדויים
+            {demoTools?.isSampleData()
+              ? 'גרסת הדגמה: כל השמות והנתונים בדויים'
+              : 'גרסת הדגמה: הנתונים נשמרים רק בדפדפן הזה'}
           </p>
         )}
         <div className="mx-auto max-w-3xl px-4">

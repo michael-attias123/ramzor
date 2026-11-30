@@ -1,7 +1,7 @@
 // In-memory tables for the demo build, saved to localStorage so changes
 // survive a reload. Storage can be unavailable (private mode, previews), in
 // which case the demo still works for the session.
-import { createSeed, DEMO_TEACHER } from './seed'
+import { createEmptyClass, createSeed, DEMO_CLASS, DEMO_TEACHER } from './seed'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Row = Record<string, any>
@@ -61,10 +61,26 @@ export function currentUserId(): string {
   return DEMO_TEACHER
 }
 
+/** Back to the invented sample class. */
 export function resetDemo() {
   write(DB_KEY, null)
+  window.location.hash = '#/'
   window.location.reload()
 }
+
+/**
+ * Replaces the demo data with one empty class of this name, so a teacher can
+ * try the app from the first upload, with their own files if they like. It
+ * all stays in this browser's storage; nothing is sent anywhere.
+ */
+export function startEmptyClass(name: string) {
+  write(DB_KEY, JSON.stringify(createEmptyClass(name.trim())))
+  window.location.hash = '#/manage'
+  window.location.reload()
+}
+
+/** True while the demo still shows the invented sample class. */
+export const isSampleData = () => db.classes.some((c) => c.id === DEMO_CLASS)
 
 export function uuid(): string {
   return crypto.randomUUID()

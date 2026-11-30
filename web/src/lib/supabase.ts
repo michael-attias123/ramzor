@@ -17,4 +17,15 @@ export const supabase = createClient(url ?? 'http://localhost:54321', key ?? 'mi
 
 export const isDemo = false
 
+/** Controls only the demo build has (src/demo/supabase.ts); null in the real app. */
+export interface DemoTools {
+  /** Replace the demo data with one empty class of this name. */
+  startEmptyClass: (name: string) => void
+  /** Back to the invented sample class. */
+  resetDemo: () => void
+  /** True while the invented sample class is showing. */
+  isSampleData: () => boolean
+}
+export const demoTools: DemoTools | null = null
+
 export { unwrap } from './unwrap'
