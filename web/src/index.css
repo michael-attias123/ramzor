@@ -1,0 +1,264 @@
+@import 'tailwindcss';
+
+/* dark: utilities follow the same rule as the color tokens below. */
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme='light']) *) {
+      @slot;
+    }
+  }
+  &:where(:root[data-theme='dark'] *) {
+    @slot;
+  }
+}
+
+/* Only the Hebrew and Latin subsets of Rubik. */
+@font-face {
+  font-family: 'Rubik Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 900;
+  src: url('@fontsource-variable/rubik/files/rubik-hebrew-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0307-0308, U+0590-05FF, U+200C-2010, U+20AA, U+25CC, U+FB1D-FB4F;
+}
+
+@font-face {
+  font-family: 'Rubik Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 900;
+  src: url('@fontsource-variable/rubik/files/rubik-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@theme {
+  --font-sans: 'Rubik Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-sunk: var(--sunk);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-shell: var(--shell);
+  --color-shell-ink: var(--shell-ink);
+  --color-shell-ink-2: var(--shell-ink-2);
+  --color-action: var(--action);
+  --color-action-hover: var(--action-hover);
+  --color-action-ink: var(--action-ink);
+  --color-focus: var(--focus);
+  --color-housing: var(--housing);
+
+  /* Traffic light. *-lamp: the solid lens; *-on-lamp: text on it;
+     *-tint / *-text: the calm badge and row versions. */
+  --color-red-lamp: var(--red-lamp);
+  --color-red-on-lamp: var(--red-on-lamp);
+  --color-red-tint: var(--red-tint);
+  --color-red-text: var(--red-text);
+  --color-yellow-lamp: var(--yellow-lamp);
+  --color-yellow-on-lamp: var(--yellow-on-lamp);
+  --color-yellow-tint: var(--yellow-tint);
+  --color-yellow-text: var(--yellow-text);
+  --color-green-lamp: var(--green-lamp);
+  --color-green-on-lamp: var(--green-on-lamp);
+  --color-green-tint: var(--green-tint);
+  --color-green-text: var(--green-text);
+
+  --text-base: 1.0625rem;
+  --text-base--line-height: 1.6;
+}
+
+/* Light: a corridor or staff room in daylight. The shell is the deep blue of
+   a school notebook cover; the ground is cool paper, tinted from that blue. */
+:root {
+  --page: #f3f5f9;
+  --surface: #ffffff;
+  --sunk: #e9edf4;
+  --ink: #142033;
+  --ink-2: #44516a;
+  --ink-3: #5c687e;
+  --line: #d9dfea;
+  --shell: #173a66;
+  --shell-ink: #ffffff;
+  --shell-ink-2: #c4d3ea;
+  --action: #1d4f8f;
+  --action-hover: #173f73;
+  --action-ink: #ffffff;
+  --focus: #2b6cd4;
+  --housing: #1b2433;
+
+  --red-lamp: #c5221f;
+  --red-on-lamp: #ffffff;
+  --red-tint: #fdecea;
+  --red-text: #a41d1a;
+  --yellow-lamp: #f2b705;
+  --yellow-on-lamp: #2a2000;
+  --yellow-tint: #fdf3cf;
+  --yellow-text: #6e4f00;
+  --green-lamp: #18803a;
+  --green-on-lamp: #ffffff;
+  --green-tint: #e4f3e8;
+  --green-text: #13652e;
+  color-scheme: light;
+}
+
+/* Dark: the same notebook at night, on a laptop at home. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --page: #0e1522;
+    --surface: #162032;
+    --sunk: #1d293d;
+    --ink: #eef2f8;
+    --ink-2: #b9c4d6;
+    --ink-3: #8a97ad;
+    --line: #2a3850;
+    --shell: #10294a;
+    --shell-ink: #ffffff;
+    --shell-ink-2: #a9bddb;
+    --action: #8fb8f2;
+    --action-hover: #a9c8f5;
+    --action-ink: #0b1a30;
+    --focus: #8fb8f2;
+    --housing: #070b12;
+
+    --red-lamp: #e5483f;
+    --red-on-lamp: #1d0503;
+    --red-tint: #3a1715;
+    --red-text: #ffb3ab;
+    --yellow-lamp: #f5c22b;
+    --yellow-on-lamp: #241b00;
+    --yellow-tint: #362b0a;
+    --yellow-text: #f8d571;
+    --green-lamp: #3cb265;
+    --green-on-lamp: #04190b;
+    --green-tint: #11301b;
+    --green-text: #93dca8;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --page: #0e1522;
+  --surface: #162032;
+  --sunk: #1d293d;
+  --ink: #eef2f8;
+  --ink-2: #b9c4d6;
+  --ink-3: #8a97ad;
+  --line: #2a3850;
+  --shell: #10294a;
+  --shell-ink: #ffffff;
+  --shell-ink-2: #a9bddb;
+  --action: #8fb8f2;
+  --action-hover: #a9c8f5;
+  --action-ink: #0b1a30;
+  --focus: #8fb8f2;
+  --housing: #070b12;
+
+  --red-lamp: #e5483f;
+  --red-on-lamp: #1d0503;
+  --red-tint: #3a1715;
+  --red-text: #ffb3ab;
+  --yellow-lamp: #f5c22b;
+  --yellow-on-lamp: #241b00;
+  --yellow-tint: #362b0a;
+  --yellow-text: #f8d571;
+  --green-lamp: #3cb265;
+  --green-on-lamp: #04190b;
+  --green-tint: #11301b;
+  --green-text: #93dca8;
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+html {
+  font-size: 100%;
+}
+
+body {
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.6;
+  -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--focus) 30%, transparent);
+  color: inherit;
+}
+
+input,
+button,
+textarea,
+select {
+  font: inherit;
+  caret-color: var(--action);
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+a {
+  text-underline-offset: 0.2em;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+* {
+  scrollbar-color: var(--ink-3) transparent;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
+/* Numbers and dates inside Hebrew text: tabular, left-to-right, isolated. */
+.num {
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lens-on {
+    transition:
+      opacity 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .toast-in {
+    animation: toast-in 260ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}

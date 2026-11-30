@@ -1,0 +1,84 @@
+// In-memory tables for the demo build, saved to localStorage so changes
+// survive a reload. Storage can be unavailable (private mode, previews), in
+// which case the demo still works for the session.
+import { createSeed, DEMO_TEACHER } from './seed'
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type Row = Record<string, any>
+export type Db = Record<string, Row[]>
+
+const DB_KEY = 'ramzor-demo-db-v1'
+const SESSION_KEY = 'ramzor-demo-signed-in'
+
+export function read(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+export function write(key: string, value: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+  } catch {
+    // Not persisted; fine for a demo.
+  }
+}
+
+function load(): Db {
+  const saved = read(DB_KEY)
+  if (saved) {
+    try {
+      return JSON.parse(saved) as Db
+    } catch {
+      // Fall through to a fresh seed.
+    }
+  }
+  return createSeed()
+}
+
+export const db: Db = load()
+
+export function save() {
+  write(DB_KEY, JSON.stringify(db))
+}
+
+// ?demo-login in the URL opens the demo already signed in (for screenshots and
+// the design detector, which cannot type into the login form).
+if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('demo-login')) write(SESSION_KEY, '1')
+
+export const isSignedIn = () => read(SESSION_KEY) === '1'
+export const setSignedIn = (on: boolean) => write(SESSION_KEY, on ? '1' : null)
+
+export function currentUserId(): string {
+  return DEMO_TEACHER
+}
+
+export function resetDemo() {
+  write(DB_KEY, null)
+  window.location.reload()
+}
+
+export function uuid(): string {
+  return crypto.randomUUID()
+}
+
+/** Columns that are part of each table's primary key (for upsert). */
+export const PRIMARY_KEYS: Record<string, string[]> = {
+  class_teachers: ['class_id', 'user_id'],
+  week_students: ['week_id', 'student_id'],
+  class_settings: ['class_id'],
+}
+
+export function primaryKey(table: string): string[] {
+  return PRIMARY_KEYS[table] ?? ['id']
+}
+
+export function withDefaults(table: string, row: Row): Row {
+  const base: Row = {}
+  if (!PRIMARY_KEYS[table]) base.id = uuid()
+  base.created_at = new Date().toISOString()
+  return { ...base, ...row }
+}

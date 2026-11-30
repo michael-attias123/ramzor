@@ -1,0 +1,128 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
+import { DEFAULT_THRESHOLDS, countMarks, emptyCounts, statusOf, trend, type Counts, type Status, type Thresholds } from '@/lib/status'
+import { useClass } from '@/app/ClassContext'
+import type { ParsedWeek } from '@/import/types'
+import * as api from './api'
+
+export const keys = {
+  all: (classId: string) => ['class', classId] as const,
+  thresholds: (classId: string) => ['class', classId, 'thresholds'] as const,
+  weeks: (classId: string) => ['class', classId, 'weeks'] as const,
+  students: (classId: string) => ['class', classId, 'students'] as const,
+  marks: (classId: string, weekIds: string[]) => ['class', classId, 'marks', ...weekIds] as const,
+  roster: (classId: string, weekIds: string[]) => ['class', classId, 'roster', ...weekIds] as const,
+  student: (classId: string, studentId: string) => ['class', classId, 'student', studentId] as const,
+}
+
+export function useThresholds(): Thresholds {
+  const { id } = useClass()
+  const q = useQuery({ queryKey: keys.thresholds(id), queryFn: () => api.fetchThresholds(id) })
+  return q.data ?? DEFAULT_THRESHOLDS
+}
+
+export function useWeeks() {
+  const { id } = useClass()
+  return useQuery({ queryKey: keys.weeks(id), queryFn: () => api.fetchWeeks(id) })
+}
+
+export function useStudents() {
+  const { id } = useClass()
+  return useQuery({ queryKey: keys.students(id), queryFn: () => api.fetchStudents(id) })
+}
+
+/** The week in ?week=YYYY-MM-DD, else the latest one uploaded. */
+export function useSelectedWeek() {
+  const weeks = useWeeks()
+  const [params, setParams] = useSearchParams()
+  const list = weeks.data ?? []
+  const wanted = params.get('week')
+  const index = Math.max(0, wanted ? list.findIndex((w) => w.starts_on === wanted) : 0)
+  const week = list[index] ?? null
+  const previous = list[index + 1] ?? null
+  const select = (startsOn: string) =>
+    setParams(
+      (p) => {
+        const next = new URLSearchParams(p)
+        next.set('week', startsOn)
+        return next
+      },
+      { replace: true },
+    )
+  return { weeks, list, week, previous, index, select }
+}
+
+export interface StudentWeek {
+  id: string
+  name: string
+  counts: Counts
+  status: Status
+  trend: -1 | 0 | 1
+}
+
+/** Everyone on this week's roster, with counts, status and the trend against the previous upload. */
+export function useClassWeek(weekId: string | undefined, previousId: string | undefined) {
+  const { id } = useClass()
+  const thresholds = useThresholds()
+  const students = useStudents()
+  const ids = [weekId, previousId].filter(Boolean) as string[]
+  const marks = useQuery({ queryKey: keys.marks(id, ids), queryFn: () => api.fetchMarks(id, ids), enabled: ids.length > 0 })
+  const roster = useQuery({ queryKey: keys.roster(id, ids), queryFn: () => api.fetchRoster(id, ids), enabled: ids.length > 0 })
+
+  const loading = students.isPending || (ids.length > 0 && (marks.isPending || roster.isPending))
+  const error = students.error ?? marks.error ?? roster.error
+  if (loading || error || !weekId) return { rows: [] as StudentWeek[], loading, error, thresholds }
+
+  const names = new Map((students.data ?? []).map((s) => [s.id, s.full_name]))
+  const now = countMarks((marks.data ?? []).filter((m) => m.week_id === weekId))
+  const before = countMarks((marks.data ?? []).filter((m) => m.week_id === previousId))
+  const wasThere = new Set((roster.data ?? []).filter((r) => r.week_id === previousId).map((r) => r.student_id))
+
+  const rows: StudentWeek[] = (roster.data ?? [])
+    .filter((r) => r.week_id === weekId)
+    .map((r) => {
+      const counts = now.get(r.student_id) ?? emptyCounts()
+      const status = statusOf(counts, thresholds)
+      const prev = wasThere.has(r.student_id) ? statusOf(before.get(r.student_id) ?? emptyCounts(), thresholds) : undefined
+      return { id: r.student_id, name: names.get(r.student_id) ?? '', counts, status, trend: trend(status, prev) }
+    })
+  return { rows, loading, error, thresholds }
+}
+
+export function useStudentHistory(studentId: string) {
+  const { id } = useClass()
+  return useQuery({
+    queryKey: keys.student(id, studentId),
+    queryFn: async () => {
+      const [marks, roster] = await Promise.all([api.fetchStudentMarks(id, studentId), api.fetchStudentRoster(id, studentId)])
+      return { marks, weekIds: new Set(roster.map((r) => r.week_id)) }
+    },
+  })
+}
+
+export function useImportWeek() {
+  const { id } = useClass()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (week: ParsedWeek) => api.importWeek(id, week),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.all(id) }),
+  })
+}
+
+export function useDeleteWeek() {
+  const { id } = useClass()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (weekId: string) => api.deleteWeek(weekId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.all(id) }),
+  })
+}
+
+export function useSaveThresholds() {
+  const { id } = useClass()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (t: Thresholds) => api.saveThresholds(id, t),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.thresholds(id) }),
+  })
+}

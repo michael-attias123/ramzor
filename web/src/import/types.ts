@@ -1,0 +1,38 @@
+export type Color = 'green' | 'yellow' | 'red'
+export const COLORS: Color[] = ['green', 'yellow', 'red']
+
+export const COLOR_LABEL: Record<Color, string> = { green: 'ירוק', yellow: 'צהוב', red: 'אדום' }
+
+export interface ParsedStudent {
+  /** 9 digits, used only to match a student across weeks. Never shown. */
+  nationalId: string
+  fullName: string
+}
+
+export interface ParsedMark {
+  nationalId: string
+  color: Color
+  /** ISO date, red marks only. */
+  day: string | null
+  lesson: number
+}
+
+/** One Excel export: a single color for one class and week. */
+export interface ParsedFile {
+  className: string
+  color: Color
+  startsOn: string
+  endsOn: string
+  students: ParsedStudent[]
+  marks: ParsedMark[]
+}
+
+/** The three (or fewer) files of one week, combined and checked. */
+export interface ParsedWeek {
+  className: string
+  startsOn: string
+  endsOn: string
+  colors: Color[]
+  students: ParsedStudent[]
+  marks: ParsedMark[]
+}

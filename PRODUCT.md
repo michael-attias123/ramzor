@@ -1,0 +1,63 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+## Users
+
+Homeroom teachers (מחנכות ומחנכים) in an Israeli school, with low confidence in technology. They check ramzor on a phone in the few minutes between lessons, often standing in a corridor or the staff room, and on a laptop at home in the evening when they upload the week's files. One teacher, one class of about 40 students.
+
+Their job: **"who needs my attention this week"**, then "what exactly happened with this student", so they can talk to the student or the parents.
+
+## Product Purpose
+
+Every week the school system exports three Excel files per class: green (praise), yellow (warning) and red (behavior event) marks per student, per lesson. Read raw, they are a wall of V marks. ramzor turns them into one calm screen: who is red, yellow or green this week, who improved or got worse, and one student's week and history on tap.
+
+Success: a teacher opens the app between lessons and within seconds knows which students to look at, without reading a spreadsheet.
+
+## Positioning
+
+The status is the teacher's own rule, not the system's: thresholds the teacher sets (how many red marks make a student red) turn raw marks into a weekly traffic light. The mechanism is the traffic light itself (רמזור): a sign every Israeli child and adult reads instantly.
+
+## Operating Context
+
+- Input: three .xlsx exports per week, uploaded together (or one color at a time) on the class-management screen. Layout: A1 title `<class> - טבלת התנהגות שבועית - <color> - DD/MM/YYYY - DD/MM/YYYY`; row 3 headers; one student per row; `V` marks. Green and yellow columns are lesson numbers; red has a date column per day followed by lessons 0–7.
+- Files are parsed in the browser; only the parsed marks reach the database.
+- Each teacher signs in with a username and password the owner creates. There is no open sign-up.
+- Runs locally on the owner's laptop for now (Supabase in Docker); moves to shared hosting later.
+
+## Capabilities and Constraints
+
+- Screens: login, class view (the week at a glance), student view (week detail and history), class management (upload, weeks, thresholds, roster, account).
+- Status rule: red when red marks ≥ `red_min_red` (default 3); otherwise yellow when red ≥ `yellow_min_red` (1) or yellow ≥ `yellow_min_yellow` (2); otherwise green. Per week.
+- Lesson numbers in the green and yellow files are lesson hours, summed over the week.
+- Re-uploading one color replaces only that color for the week.
+- Terminology: "סימון" (a mark), "שיעור" (lesson), "שבוע" (week, Sunday to Saturday), "הכיתה", "ניהול כיתה".
+
+## Brand Commitments
+
+- Name: ramzor (רמזור).
+- Voice: calm, warm and trustworthy, never childish, never alarmist. Hebrew, gender-neutral and plural ("העלו", "בחרו"). Plain sentences, no jargon.
+
+## Evidence on Hand
+
+- `fixtures/*.xlsx`: invented students in the exact export layout (synthetic; for tests and the demo).
+- Real exports exist but are personal data of minors and never enter the repository.
+- The demo build (`pnpm dev:demo`) runs on invented sample data, labeled as a demo.
+
+## Product Principles
+
+1. Attention first: the screen answers "who needs me this week" before anything else.
+2. Color is never the only signal: every status has a word and a distinct shape.
+3. Privacy of minors: the national ID is used only to match students across weeks. It is never shown or logged, and the app sends no telemetry.
+4. Nothing destructive without a second tap, and no upload silently erases another color.
+5. Obvious over clever: one primary action per screen, big targets, plain words.
+
+## Accessibility & Inclusion
+
+- Hebrew, RTL throughout; numbers and dates isolated LTR (`.num`).
+- WCAG AA contrast in light and dark, traffic-light colors included (yellow carries dark text).
+- Base text 17–18px, tap targets at least 44px, works one-handed on a phone.
