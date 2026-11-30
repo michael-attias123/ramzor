@@ -94,6 +94,25 @@ export async function importWeek(classId: string, week: ParsedWeek): Promise<str
   ) as string
 }
 
+/** One color for one student in one lesson on one day (null clears it). Creates the week if it was never uploaded. */
+export async function setMark(classId: string, mark: SetMark) {
+  unwrap(
+    await supabase.rpc('set_mark', {
+      p_class_id: classId,
+      p_student_id: mark.studentId,
+      p_day: mark.day,
+      p_lesson: mark.lesson,
+      p_color: mark.color,
+    }),
+  )
+}
+export interface SetMark {
+  studentId: string
+  day: string
+  lesson: number
+  color: Color | null
+}
+
 export async function deleteWeek(weekId: string) {
   unwrap(await supabase.from('weeks').delete().eq('id', weekId))
 }

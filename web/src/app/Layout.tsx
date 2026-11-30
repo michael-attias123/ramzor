@@ -6,13 +6,13 @@ import { useClass } from './ClassContext'
 function Tab({ to, children }: { to: string; children: React.ReactNode }) {
   const { pathname } = useLocation()
   // A student's page belongs to "הכיתה".
-  const active = to === '/' ? !pathname.startsWith('/manage') : pathname.startsWith(to)
+  const active = to === '/' ? !pathname.startsWith('/manage') && !pathname.startsWith('/mark') : pathname.startsWith(to)
   return (
     <NavLink
       to={to}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'relative flex min-h-12 items-center px-4 font-medium transition-colors',
+        'relative flex min-h-12 items-center px-3 font-medium whitespace-nowrap transition-colors sm:px-4',
         'after:absolute after:inset-x-2 after:bottom-0 after:h-[3px] after:rounded-t-full after:transition-colors',
         active ? 'text-action after:bg-action' : 'text-shell-ink-2 after:bg-transparent hover:bg-sunk hover:text-shell-ink',
       )}
@@ -43,6 +43,7 @@ export function Layout() {
           </div>
           <nav aria-label="ראשי" className="-mb-px flex gap-1">
             <Tab to="/">הכיתה</Tab>
+            <Tab to="/mark">סימון</Tab>
             <Tab to="/manage">ניהול כיתה</Tab>
           </nav>
         </div>

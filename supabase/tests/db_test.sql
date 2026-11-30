@@ -34,6 +34,8 @@ begin
     'anon can execute import_week';
   assert not has_function_privilege('anon', 'public.is_class_teacher(uuid)', 'execute'),
     'anon can execute is_class_teacher';
+  assert not has_function_privilege('anon', 'public.set_mark(uuid, uuid, date, int, text)', 'execute'),
+    'anon can execute set_mark';
   assert not has_table_privilege('authenticated', 'public.classes', 'insert'), 'teachers can create classes';
 end;
 $$;
@@ -176,6 +178,91 @@ begin
   assert (select count(*) from public.marks) = 0, 'marks survived deleting the week';
   assert (select count(*) from public.week_students) = 0, 'roster survived deleting the week';
   assert (select count(*) from public.students) = 3, 'students should outlive a week';
+end;
+$$;
+
+-- Marks from the app ------------------------------------------------------------
+select public.import_week(
+  '00000000-0000-0000-0000-0000000000a1', '2026-11-29', '2026-12-05', array['green', 'yellow', 'red'],
+  '[{"national_id": "012345678", "full_name": "כהן דנה"}, {"national_id": "222222222", "full_name": "לוי יואב"}]',
+  '[{"national_id": "222222222", "color": "red", "day": "2026-11-29", "lesson": 2},
+    {"national_id": "222222222", "color": "yellow", "day": "2026-11-30", "lesson": 3}]'
+) as week_id \gset
+select id as dana from public.students where national_id = '012345678' \gset
+select id as yoav from public.students where national_id = '222222222' \gset
+select set_config('test.dana', :'dana', false), set_config('test.yoav', :'yoav', false);
+
+do $$
+declare
+  dana uuid := current_setting('test.dana')::uuid;
+  yoav uuid := current_setting('test.yoav')::uuid;
+  next_week uuid;
+begin
+  -- A lesson carries one color: marking it replaces the file's mark.
+  perform public.set_mark('00000000-0000-0000-0000-0000000000a1', yoav, '2026-11-29', 2, 'yellow');
+  assert (select array_agg(color || ':' || source) from public.marks where student_id = yoav and day = '2026-11-29' and lesson = 2)
+    = array['yellow:app'], 'set_mark did not replace the lesson''s mark';
+  perform public.set_mark('00000000-0000-0000-0000-0000000000a1', dana, '2026-12-01', 5, 'green');
+
+  -- Clearing removes the mark.
+  perform public.set_mark('00000000-0000-0000-0000-0000000000a1', dana, '2026-12-01', 5, null);
+  assert not exists (select 1 from public.marks where student_id = dana and lesson = 5), 'clearing left the mark';
+  perform public.set_mark('00000000-0000-0000-0000-0000000000a1', dana, '2026-12-01', 5, 'red');
+
+  -- A day in a week never uploaded creates the week with the last roster.
+  perform public.set_mark('00000000-0000-0000-0000-0000000000a1', dana, '2026-12-09', 1, 'red');
+  select id into next_week from public.weeks where starts_on = '2026-12-06';
+  assert next_week is not null, 'set_mark did not create the week';
+  assert (select ends_on from public.weeks where id = next_week) = '2026-12-12', 'new week is not Sunday to Saturday';
+  assert (select count(*) from public.week_students where week_id = next_week) = 2, 'new week did not copy the roster';
+  -- Clearing in a week that does not exist creates nothing.
+  perform public.set_mark('00000000-0000-0000-0000-0000000000a1', dana, '2026-12-16', 1, null);
+  assert not exists (select 1 from public.weeks where starts_on = '2026-12-13'), 'clearing created a week';
+
+  begin
+    perform public.set_mark('00000000-0000-0000-0000-0000000000a1', dana, '2026-12-01', 13, 'red');
+    raise exception 'lesson 13 accepted';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform public.set_mark('00000000-0000-0000-0000-0000000000a1', dana, '2026-12-01', 1, 'purple');
+    raise exception 'unknown color accepted';
+  exception when invalid_parameter_value then null;
+  end;
+end;
+$$;
+
+-- A new upload keeps the app's marks, and the app wins its lesson.
+select public.import_week(
+  '00000000-0000-0000-0000-0000000000a1', '2026-11-29', '2026-12-05', array['red', 'yellow'],
+  '[{"national_id": "012345678", "full_name": "כהן דנה"}, {"national_id": "222222222", "full_name": "לוי יואב"}]',
+  '[{"national_id": "222222222", "color": "red", "day": "2026-11-29", "lesson": 2},
+    {"national_id": "012345678", "color": "yellow", "day": "2026-12-02", "lesson": 4}]'
+) as week_id \gset
+
+do $$
+declare
+  dana uuid := current_setting('test.dana')::uuid;
+  yoav uuid := current_setting('test.yoav')::uuid;
+begin
+  assert (select array_agg(color || ':' || source) from public.marks where student_id = yoav and day = '2026-11-29' and lesson = 2)
+    = array['yellow:app'], 'the upload overrode a lesson marked in the app';
+  assert exists (select 1 from public.marks where student_id = dana and day = '2026-12-01' and lesson = 5 and color = 'red'),
+    'the upload wiped an app mark of an uploaded color';
+  assert not exists (select 1 from public.marks where student_id = yoav and day = '2026-11-30'), 'old file yellow not replaced';
+  assert exists (select 1 from public.marks where student_id = dana and day = '2026-12-02' and lesson = 4), 'new file mark missing';
+end;
+$$;
+
+-- Teacher B can't mark class A.
+select public.test_login('00000000-0000-0000-0000-00000000000b');
+do $$
+begin
+  begin
+    perform public.set_mark('00000000-0000-0000-0000-0000000000a1', current_setting('test.dana')::uuid, '2026-12-01', 1, 'red');
+    raise exception 'set_mark let a non-teacher in';
+  exception when insufficient_privilege then null;
+  end;
 end;
 $$;
 

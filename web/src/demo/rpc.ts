@@ -1,6 +1,6 @@
-// TypeScript port of supabase/migrations/*_import_week.sql for the demo
-// build. Keep the guards and behaviour in step with the SQL.
-import { addDays } from '@/lib/dates'
+// TypeScript port of import_week and set_mark (supabase/migrations/) for the
+// demo build. Keep the guards and behaviour in step with the SQL.
+import { addDays, weekStart } from '@/lib/dates'
 import { isClassTeacher } from './client'
 import { currentUserId, db, uuid } from './store'
 
@@ -73,18 +73,64 @@ export function importWeek(args: Record<string, unknown>): string {
     }
   }
 
-  db.marks = db.marks.filter((m) => !(m.week_id === weekId && colors.includes(m.color)))
+  // Only the file marks of the uploaded colors are replaced; a lesson the
+  // teacher marked in the app keeps the app's mark.
+  db.marks = db.marks.filter((m) => !(m.week_id === weekId && colors.includes(m.color) && m.source !== 'app'))
+  const appSlots = new Set(
+    db.marks.filter((m) => m.week_id === weekId && m.source === 'app').map((m) => `${m.student_id}|${m.day}|${m.lesson}`),
+  )
   const seen = new Set<string>()
   for (const m of marks) {
     const sid = studentId.get(m.national_id)!
     const key = `${sid}|${m.color}|${m.day}|${m.lesson}`
-    if (seen.has(key)) continue
+    if (seen.has(key) || appSlots.has(`${sid}|${m.day ?? null}|${m.lesson}`)) continue
     seen.add(key)
-    db.marks.push({ week_id: weekId, class_id: classId, student_id: sid, color: m.color, day: m.day ?? null, lesson: m.lesson })
+    db.marks.push({ week_id: weekId, class_id: classId, student_id: sid, color: m.color, day: m.day ?? null, lesson: m.lesson, source: 'file' })
   }
   return weekId
 }
 
+/** set_mark: one color for one student in one lesson on one day; null clears it. */
+export function setMark(args: Record<string, unknown>): null {
+  const classId = args.p_class_id as string
+  const studentId = args.p_student_id as string
+  const day = args.p_day as string | null
+  const lesson = args.p_lesson as number | null
+  const color = (args.p_color ?? null) as string | null
+
+  if (!isClassTeacher(classId)) throw new PgError('not a teacher of this class', '42501')
+  if (!day || lesson == null || !Number.isInteger(lesson) || lesson < 0 || lesson > 12) {
+    throw new PgError('a mark needs a day and a lesson between 0 and 12', '22023')
+  }
+  if (color !== null && !['green', 'yellow', 'red'].includes(color)) throw new PgError('unknown color', '22023')
+  if (!db.students.some((s) => s.id === studentId && s.class_id === classId)) throw new PgError('unknown student', '22023')
+
+  const startsOn = weekStart(day)
+  let week = db.weeks.find((w) => w.class_id === classId && w.starts_on === startsOn)
+  if (!week) {
+    if (color === null) return null
+    week = { id: uuid(), class_id: classId, starts_on: startsOn, ends_on: addDays(startsOn, 6), imported_at: new Date().toISOString(), imported_by: currentUserId() }
+    db.weeks.push(week)
+    // The roster of the latest earlier week, or else the nearest later one.
+    const others = db.weeks.filter((w) => w.class_id === classId && w.id !== week!.id)
+    const distance = (w: (typeof others)[number]) => Math.abs(Date.parse(w.starts_on) - Date.parse(startsOn))
+    const from = [...others].sort((a, b) => Number(a.starts_on > startsOn) - Number(b.starts_on > startsOn) || distance(a) - distance(b))[0]
+    if (from) {
+      for (const r of db.week_students.filter((r) => r.week_id === from.id)) {
+        db.week_students.push({ week_id: week.id, class_id: classId, student_id: r.student_id })
+      }
+    }
+  }
+  const weekId = week.id as string
+  if (!db.week_students.some((r) => r.week_id === weekId && r.student_id === studentId)) {
+    db.week_students.push({ week_id: weekId, class_id: classId, student_id: studentId })
+  }
+  db.marks = db.marks.filter((m) => !(m.week_id === weekId && m.student_id === studentId && m.day === day && m.lesson === lesson))
+  if (color !== null) db.marks.push({ week_id: weekId, class_id: classId, student_id: studentId, color, day, lesson, source: 'app' })
+  return null
+}
+
 export const RPCS: Record<string, (args: Record<string, unknown>) => unknown> = {
   import_week: importWeek,
+  set_mark: setMark,
 }

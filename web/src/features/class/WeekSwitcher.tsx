@@ -18,7 +18,7 @@ export function WeekSwitcher({ list, index, onSelect, subtitle }: {
   return (
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="text-2xl font-semibold sm:text-[1.75rem]">
+        <h1 className="text-[1.375rem] font-semibold whitespace-nowrap sm:text-[1.75rem]">
           שבוע <span className="num">{weekRange(week.starts_on, week.ends_on)}</span>
         </h1>
         {subtitle && <p className="mt-0.5 text-ink-2">{subtitle}</p>}

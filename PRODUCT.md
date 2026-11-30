@@ -31,10 +31,12 @@ The status is the teacher's own rule, not the system's: thresholds the teacher s
 
 ## Capabilities and Constraints
 
-- Screens: login, class view (the week at a glance), student view (week detail and history), class management (upload, weeks, thresholds, roster, account).
+- Screens: login, class view (the week at a glance), student view (week detail and history), marking (one lesson for the whole class), class management (upload, weeks, thresholds, roster, account).
+- Weekly or daily: the class and student views switch between the week and one chosen day. The daily class view lists each student's marks that day by lesson; the daily student view lists the day's lessons, each markable. The choice is remembered on the device.
+- Marks come from the uploaded files or from the app. In the app a teacher gives a student one color per lesson (or clears it), either from the marking tab (pick day and lesson, then each student) or from a student's daily view. Each tap is saved at once. Marking a day in a week that was never uploaded creates that week with the latest class list; marking needs a class list, so the first week still comes from the files.
 - Status rule: red when red marks ≥ `red_min_red` (default 3); otherwise yellow when red ≥ `yellow_min_red` (1) or yellow ≥ `yellow_min_yellow` (2); otherwise green. Per week.
 - Lesson numbers are lesson hours. When a green or yellow export has no day, its lesson numbers count for the whole week.
-- Re-uploading one color replaces only that color for the week.
+- Re-uploading one color replaces only that color's file marks for the week. Marks made in the app stay, and where the teacher marked a lesson in the app, the file's mark for that lesson is skipped.
 - Terminology: "סימון" (a mark), "שיעור" (lesson), "שבוע" (week, Sunday to Saturday), "הכיתה", "ניהול כיתה".
 
 ## Brand Commitments

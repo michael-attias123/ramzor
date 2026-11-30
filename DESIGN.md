@@ -351,11 +351,16 @@ Three equal cards, one per status, that are also the list's filter. Each is tint
 
 ### Navigation
 - **App bar:** white with a hairline bottom border; the traffic-light mark, the wordmark "רמזור" (title type), a hairline divider and the class name in slate.
-- **Tabs:** two tabs (הכיתה, ניהול כיתה), 48px tall, weight 500. Inactive tabs are slate and gain a sunken-gray fill on hover. The active tab is blue with a 3px blue underline sitting on the bar's bottom border, in the manner of Google Classroom. A student's page counts as part of הכיתה.
-- **Week switcher:** the page title with two 44px round arrow buttons (white, hairline border) at its end; an unavailable direction fades to 35%.
+- **Tabs:** three tabs (הכיתה, סימון, ניהול כיתה), 48px tall, weight 500. Inactive tabs are slate and gain a sunken-gray fill on hover. The active tab is blue with a 3px blue underline sitting on the bar's bottom border, in the manner of Google Classroom. A student's page counts as part of הכיתה.
+- **Week switcher:** the page title with two 44px round arrow buttons (white, hairline border) at its end; an unavailable direction fades to 35%. On a phone the title steps down to 1.375rem so it stays on one line.
+- **View switch:** "שבועי / יומי" as a two-part segmented control on a sunken-gray track; the chosen part is a white chip with a soft shadow. Full width on a phone, 256px from sm up.
+- **Day tabs:** the week's seven days in one row of equal buttons (letter over date), at least 56px tall; the chosen day takes the blue tint with a blue ring, a day with marks carries a small slate dot, and days still ahead are disabled where marking is involved.
 
 ### Week Strip and Week Grid
 On a student's page, recent weeks sit in a horizontally scrolling row of 12px tiles, each with the week's status shape, word and date; the current week has the blue ring. The week grid is a lessons-across table with 6px cells in sunken gray. Every color comes by day, so each square is one lesson on one day and takes the tint and shape of the mark given there (a lesson carries one mark). Older green or yellow exports with lesson numbers only (no day) put their marks in a single "all week" row under the same columns, labelled as such and shown only when such marks exist. Three filter toggles above the grid (red, yellow, green, each with its count) choose which colors show; all are on by default, and with none on the grid asks the user to pick one.
+
+### Marking
+Marking a lesson uses three buttons per student or lesson (red, yellow, green; each with its shape and word), white with a hairline border when off, and the status tint with a lamp-colored border and ring when on. At most one is on; pressing it again clears the lesson. On a phone the student's name sits above the three buttons; from sm up they share a row. The lesson picker is a grid of numbered buttons (four across on a phone, eight from sm up) styled like the day tabs. In the daily class list, a student's marks are tinted chips with the shape and the lesson number.
 
 ### Toast
 A dark housing-colored chip at the bottom center, 12px radius, white text with a green check, announced politely to screen readers. It slides up 8px and fades in over 260ms (`cubic-bezier(0.16, 1, 0.3, 1)`) only when the user has not asked for reduced motion, and leaves after 4 seconds.

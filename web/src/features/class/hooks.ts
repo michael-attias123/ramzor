@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { DEFAULT_THRESHOLDS, countMarks, emptyCounts, statusOf, trend, type Counts, type Status, type Thresholds } from '@/lib/status'
 import { useClass } from '@/app/ClassContext'
-import type { ParsedWeek } from '@/import/types'
+import type { Color, ParsedWeek } from '@/import/types'
+import { addDays, todayISO } from '@/lib/dates'
 import * as api from './api'
 
 export const keys = {
@@ -71,10 +72,11 @@ export function useClassWeek(weekId: string | undefined, previousId: string | un
 
   const loading = students.isPending || (ids.length > 0 && (marks.isPending || roster.isPending))
   const error = students.error ?? marks.error ?? roster.error
-  if (loading || error || !weekId) return { rows: [] as StudentWeek[], previousCounts: null, loading, error, thresholds }
+  if (loading || error || !weekId) return { rows: [] as StudentWeek[], weekMarks: [] as api.MarkRow[], previousCounts: null, loading, error, thresholds }
 
   const names = new Map((students.data ?? []).map((s) => [s.id, s.full_name]))
-  const now = countMarks((marks.data ?? []).filter((m) => m.week_id === weekId))
+  const weekMarks = (marks.data ?? []).filter((m) => m.week_id === weekId)
+  const now = countMarks(weekMarks)
   const before = countMarks((marks.data ?? []).filter((m) => m.week_id === previousId))
   const wasThere = new Set((roster.data ?? []).filter((r) => r.week_id === previousId).map((r) => r.student_id))
 
@@ -93,7 +95,7 @@ export function useClassWeek(weekId: string | undefined, previousId: string | un
     previousCounts = { red: 0, yellow: 0, green: 0 }
     for (const sid of wasThere) previousCounts[statusOf(before.get(sid) ?? emptyCounts(), thresholds)]++
   }
-  return { rows, previousCounts, loading, error, thresholds }
+  return { rows, weekMarks, previousCounts, loading, error, thresholds }
 }
 
 export function useStudentHistory(studentId: string) {
@@ -132,4 +134,97 @@ export function useSaveThresholds() {
     mutationFn: (t: Thresholds) => api.saveThresholds(id, t),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.thresholds(id) }),
   })
+}
+
+/** Marks and roster of one week, for the marking page. */
+export function useWeekData(weekId: string | undefined, rosterWeekId: string | undefined) {
+  const { id } = useClass()
+  const marks = useQuery({
+    queryKey: keys.marks(id, weekId ? [weekId] : []),
+    queryFn: () => api.fetchMarks(id, weekId ? [weekId] : []),
+    enabled: !!weekId,
+  })
+  const roster = useQuery({
+    queryKey: keys.roster(id, rosterWeekId ? [rosterWeekId] : []),
+    queryFn: () => api.fetchRoster(id, rosterWeekId ? [rosterWeekId] : []),
+    enabled: !!rosterWeekId,
+  })
+  return { marks, roster }
+}
+
+const setMarkKey = (classId: string) => ['set-mark', classId] as const
+
+export function useSetMark() {
+  const { id } = useClass()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationKey: setMarkKey(id),
+    mutationFn: (m: api.SetMark) => api.setMark(id, m),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.all(id) }),
+  })
+}
+
+export const slotKey = (studentId: string, day: string, lesson: number) => `${studentId}|${day}|${lesson}`
+
+/**
+ * The colors being saved right now, by slot, so a tapped button shows its new
+ * state at once and keeps it until the saved marks come back.
+ */
+export function usePendingMarks(): Map<string, Color | null> {
+  const { id } = useClass()
+  const pending = useMutationState({
+    filters: { mutationKey: setMarkKey(id), status: 'pending' },
+    select: (m) => m.state.variables as api.SetMark,
+  })
+  return new Map(pending.map((m) => [slotKey(m.studentId, m.day, m.lesson), m.color]))
+}
+
+/** The one color in a lesson (red first if an export ever gave two). */
+export function colorIn(marks: { color: Color }[]): Color | null {
+  return marks.find((m) => m.color === 'red')?.color ?? marks.find((m) => m.color === 'yellow')?.color ?? marks[0]?.color ?? null
+}
+
+export type View = 'week' | 'day'
+const VIEW_KEY = 'ramzor-view'
+
+function storedView(): View {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'day' ? 'day' : 'week'
+  } catch {
+    return 'week'
+  }
+}
+
+/**
+ * Weekly or daily, and which day: ?view=day&day=YYYY-MM-DD. The choice of view
+ * is remembered on this device (no student data). The day falls back to today
+ * when it is in the week, else the last day with marks, else Sunday.
+ */
+export function useView(startsOn: string | undefined, markedDays: (string | null)[] = []) {
+  const [params, setParams] = useSearchParams()
+  const view: View = params.get('view') === 'day' ? 'day' : params.get('view') === 'week' ? 'week' : storedView()
+  const inWeek = (d: string | null | undefined): d is string => !!d && !!startsOn && d >= startsOn && d <= addDays(startsOn, 6)
+  const wanted = params.get('day')
+  const today = todayISO()
+  const lastMarked = [...markedDays].filter(inWeek).sort().pop()
+  const day = inWeek(wanted) ? wanted : inWeek(today) ? today : (lastMarked ?? startsOn ?? today)
+
+  const patch = (changes: Record<string, string>) =>
+    setParams(
+      (p) => {
+        const next = new URLSearchParams(p)
+        for (const [k, v] of Object.entries(changes)) next.set(k, v)
+        return next
+      },
+      { replace: true },
+    )
+  const setView = (v: View) => {
+    try {
+      localStorage.setItem(VIEW_KEY, v)
+    } catch {
+      // Not remembered; the URL still holds it.
+    }
+    patch({ view: v })
+  }
+  return { view, setView, day, setDay: (d: string) => patch({ day: d }) }
 }

@@ -1,11 +1,16 @@
-﻿import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
 import { countMarks, emptyCounts, statusOf } from '@/lib/status'
 import { weekSummary } from '@/lib/summary'
 import { weekRange } from '@/lib/format'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { ErrorNote, Section } from '@/components/ui/Section'
-import { useSelectedWeek, useStudentHistory, useStudents, useThresholds } from '@/features/class/hooks'
+import { useSelectedWeek, useStudentHistory, useStudents, useThresholds, useView } from '@/features/class/hooks'
+import { todayISO } from '@/lib/dates'
+import { dayName } from '@/lib/format'
+import { DayTabs } from '@/features/marks/DayTabs'
+import { ViewToggle } from '@/features/marks/ViewToggle'
+import { DayLessons } from './DayLessons'
 import type { MarkRow } from '@/features/class/api'
 import { WeekGrid } from './WeekGrid'
 import { WeekStrip } from './WeekStrip'
@@ -16,9 +21,12 @@ export function StudentPage() {
   const students = useStudents()
   const history = useStudentHistory(studentId)
   const thresholds = useThresholds()
+  const { search } = useLocation()
+  const ownMarks = history.data?.marks.filter((m) => m.week_id === week?.id) ?? []
+  const { view, setView, day, setDay } = useView(week?.starts_on, ownMarks.map((m) => m.day))
 
   const back = (
-    <Link to={week ? `/?week=${week.starts_on}` : '/'} className="inline-flex min-h-11 items-center gap-1 font-medium text-action hover:underline">
+    <Link to={`/${search}`} className="inline-flex min-h-11 items-center gap-1 font-medium text-action hover:underline">
       <ChevronRight size={20} aria-hidden />
       לכל הכיתה
     </Link>
@@ -53,10 +61,24 @@ export function StudentPage() {
         <p className="text-lg">{inWeek ? weekSummary(thisWeek) : 'התלמיד לא הופיע ברשימת הכיתה בשבוע הזה.'}</p>
       </header>
 
-      {inWeek && (
-        <Section title="הסימונים של השבוע" description="לפי יום ושיעור. אפשר לבחור אילו צבעים להציג.">
-          <WeekGrid startsOn={week.starts_on} marks={thisWeek} />
+      <ViewToggle value={view} onChange={setView} />
+
+      {view === 'day' ? (
+        <Section
+          title={`הסימונים ביום ${dayName(day)}`}
+          description="בחירה בצבע מסמנת את השיעור, ובחירה נוספת מוחקת. נשמר מיד."
+        >
+          <div className="flex flex-col gap-4">
+            <DayTabs startsOn={week.starts_on} value={day} onChange={setDay} marked={new Set(thisWeek.flatMap((m) => (m.day ? [m.day] : [])))} />
+            <DayLessons studentId={student.id} studentName={student.full_name} day={day} marks={thisWeek} canMark={day <= todayISO()} />
+          </div>
         </Section>
+      ) : (
+        inWeek && (
+          <Section title="הסימונים של השבוע" description="לפי יום ושיעור. אפשר לבחור אילו צבעים להציג.">
+            <WeekGrid startsOn={week.starts_on} marks={thisWeek} />
+          </Section>
+        )
       )}
 
       {strip.length > 1 && (

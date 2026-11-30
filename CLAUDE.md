@@ -6,8 +6,8 @@ Traffic-light weekly behavior app for homeroom teachers. Hebrew, RTL, phone-firs
 - `web/`: React 19 + Vite 8 + Tailwind 4 + TanStack Query + React Router 7. `pnpm dev`, `pnpm dev:demo` (in-browser fake Supabase, invented data), `pnpm lint|typecheck|test|build|build:demo`.
 - `web/src/import/`: `parseWorkbook(rows)` (one export → typed file) and `combineFiles()` (checks and merges a week). Pure; tested on `fixtures/`.
 - `web/src/lib/status.ts`: the one status rule (thresholds), used by every view. Counts are aggregated in the client.
-- `web/src/demo/`: the stand-in client. `rpc.ts` is a TS port of `import_week`; keep it in step with the SQL.
-- `supabase/migrations/`: RLS on every table via `is_class_teacher(class_id)`, explicit grants, no PUBLIC execute. `import_week` is the only multi-row write.
+- `web/src/demo/`: the stand-in client. `rpc.ts` is a TS port of `import_week` and `set_mark`; keep it in step with the SQL.
+- `supabase/migrations/`: RLS on every table via `is_class_teacher(class_id)`, explicit grants, no PUBLIC execute. `import_week` (uploads) and `set_mark` (one lesson from the app) are the only writes to marks; `marks.source` tells file marks from app marks.
 - `scripts/`: `local.sh` (laptop run), `add-teacher.mjs`, `make-fixtures.mjs`, `db-test.sh`.
 
 ## Rules

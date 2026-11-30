@@ -5,6 +5,7 @@ import { Layout } from './Layout'
 import { ClassPage } from '@/features/class/ClassPage'
 import { StudentPage } from '@/features/student/StudentPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
+import { MarkPage } from '@/features/marks/MarkPage'
 
 // The demo is served from any static path, so it routes by hash.
 const Router = isDemo ? HashRouter : BrowserRouter
@@ -17,6 +18,7 @@ export function App() {
           <Route element={<Layout />}>
             <Route index element={<ClassPage />} />
             <Route path="student/:studentId" element={<StudentPage />} />
+            <Route path="mark" element={<MarkPage />} />
             <Route path="manage" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

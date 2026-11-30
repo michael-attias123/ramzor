@@ -41,14 +41,16 @@ function Change({ status, now, before }: { status: Status; now: number; before: 
  * The week in three KPI cards: how many students are in each status, and how
  * that moved since the previous upload. A card is also the list's filter.
  */
-export function SummaryCards({ counts, previous, filter, onFilter }: {
+export function SummaryCards({ counts, previous, caption, filter, onFilter }: {
   counts: Record<Status, number>
   previous: Record<Status, number> | null
+  /** A line under each count, for the daily view ("students with a mark"). */
+  caption?: string
   filter: Status | null
   onFilter: (s: Status | null) => void
 }) {
   return (
-    <div role="group" aria-label="סיכום השבוע. בחירה בכרטיס מסננת את הרשימה" className="grid grid-cols-3 gap-2.5 sm:gap-3">
+    <div role="group" aria-label={`${caption ? "סיכום היום" : "סיכום השבוע"}. בחירה בכרטיס מסננת את הרשימה`} className="grid grid-cols-3 gap-2.5 sm:gap-3">
       {ORDER.map((s) => {
         const on = filter === s
         return (
@@ -70,6 +72,7 @@ export function SummaryCards({ counts, previous, filter, onFilter }: {
               {STATUS_WORD[s]}
             </span>
             <span className="num text-4xl leading-tight font-semibold">{counts[s]}</span>
+            {caption && <span className="text-[0.85rem] leading-snug">{caption}</span>}
             {previous && (
               <span className="text-[0.85rem] leading-snug">
                 <Change status={s} now={counts[s]} before={previous[s]} />

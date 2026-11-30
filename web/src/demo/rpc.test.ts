@@ -1,5 +1,5 @@
 import { db, setSignedIn } from './store'
-import { importWeek } from './rpc'
+import { importWeek, setMark } from './rpc'
 import { DEMO_CLASS, createEmptyClass } from './seed'
 
 const args = (over: Record<string, unknown> = {}) => ({
@@ -74,5 +74,56 @@ describe('demo import_week', () => {
     )
     const green = db.marks.filter((m) => m.week_id === weekId && m.color === 'green')
     expect(green.map((m) => `${m.day}:${m.lesson}`).sort()).toEqual(['2026-11-30:3', 'null:4'])
+  })
+})
+
+describe('demo set_mark', () => {
+  beforeEach(() => setSignedIn(true))
+  const before = structuredClone(db)
+  afterEach(() => {
+    for (const key of Object.keys(db)) delete db[key]
+    Object.assign(db, structuredClone(before))
+  })
+
+  const weekId = () => importWeek(args())
+  const yoav = () => db.students.find((s) => s.class_id === DEMO_CLASS && s.national_id === '204518732')!.id as string
+  const mark = (over: Record<string, unknown>) =>
+    setMark({ p_class_id: DEMO_CLASS, p_student_id: yoav(), p_day: '2026-11-29', p_lesson: 2, p_color: 'yellow', ...over })
+  const slot = (id: string, day: string, lesson: number) =>
+    db.marks.filter((m) => m.week_id === id && m.student_id === yoav() && m.day === day && m.lesson === lesson)
+
+  it('gives a lesson one color, and clears it', () => {
+    const id = weekId()
+    mark({})
+    expect(slot(id, '2026-11-29', 2).map((m) => `${m.color}:${m.source}`)).toEqual(['yellow:app'])
+    mark({ p_color: null })
+    expect(slot(id, '2026-11-29', 2)).toEqual([])
+  })
+
+  it('keeps the app mark when the week is uploaded again', () => {
+    const id = weekId()
+    mark({})
+    importWeek(args())
+    expect(slot(id, '2026-11-29', 2).map((m) => m.color)).toEqual(['yellow'])
+  })
+
+  it('creates a week that was never uploaded, with the last roster', () => {
+    const id = weekId()
+    mark({ p_day: '2026-12-09', p_lesson: 1, p_color: 'red' })
+    const week = db.weeks.find((w) => w.class_id === DEMO_CLASS && w.starts_on === '2026-12-06')!
+    expect(week.ends_on).toBe('2026-12-12')
+    const roster = (w: string) => db.week_students.filter((r) => r.week_id === w).map((r) => r.student_id).sort()
+    expect(roster(week.id)).toEqual(roster(id))
+    mark({ p_day: '2026-12-16', p_color: null })
+    expect(db.weeks.some((w) => w.class_id === DEMO_CLASS && w.starts_on === '2026-12-13')).toBe(false)
+  })
+
+  it('validates like the SQL', () => {
+    weekId()
+    expect(() => mark({ p_lesson: 13 })).toThrow()
+    expect(() => mark({ p_color: 'purple' })).toThrow('unknown color')
+    expect(() => mark({ p_student_id: 'nobody' })).toThrow('unknown student')
+    setSignedIn(false)
+    expect(() => mark({})).toThrow('not a teacher')
   })
 })

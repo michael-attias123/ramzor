@@ -42,6 +42,11 @@ export function weekday(s: ISODate): number {
   return parseISO(s).getDay()
 }
 
+/** The Sunday that starts the week (Sunday to Saturday) holding this day. */
+export function weekStart(s: ISODate): ISODate {
+  return addDays(s, -weekday(s))
+}
+
 export function maxDate(a: ISODate, b: ISODate): ISODate {
   return a > b ? a : b
 }
