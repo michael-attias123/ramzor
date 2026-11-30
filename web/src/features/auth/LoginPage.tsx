@@ -34,14 +34,12 @@ export function LoginPage() {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <div className="h-2 bg-shell" />
-      <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center px-4 py-10">
-        <div className="mb-8 flex items-center gap-3">
-          <TrafficMark size={44} />
-          <div>
-            <h1 className="text-3xl font-semibold">רמזור</h1>
-            <p className="text-ink-2">מי צריך תשומת לב השבוע</p>
-          </div>
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-10">
+        <div className="rounded-xl border border-line bg-surface px-5 py-8 shadow-[0_1px_3px_rgb(16_24_40/0.08)] sm:px-8">
+        <div className="mb-7 flex flex-col items-center gap-2 text-center">
+          <TrafficMark size={40} />
+          <h1 className="text-2xl font-semibold">כניסה לרמזור</h1>
+          <p className="text-ink-2">מי צריך תשומת לב השבוע</p>
         </div>
         <form onSubmit={submit} className="flex flex-col gap-5" noValidate>
           <Field
@@ -77,7 +75,8 @@ export function LoginPage() {
             {busy ? 'נכנסים…' : 'כניסה'}
           </Button>
         </form>
-        <p className="mt-6 text-ink-2">
+        </div>
+        <p className="mt-5 text-center text-ink-2">
           {isDemo ? 'בגרסת ההדגמה אפשר להיכנס עם כל שם משתמש וסיסמה.' : 'שכחתם את הסיסמה? פנו למי שיצר לכם את המשתמש.'}
         </p>
       </main>

@@ -71,104 +71,105 @@
   --text-base--line-height: 1.6;
 }
 
-/* Light: a corridor or staff room in daylight. The shell is the deep blue of
-   a school notebook cover; the ground is cool paper, tinted from that blue. */
+/* Light, the default: a school corridor or staff room in daylight.
+   The category standard: cool gray ground, white cards, one blue accent.
+   Status color lives only in the pills, KPI cards and status shapes. */
 :root {
-  --page: #f3f5f9;
+  --page: #f3f4f6;
   --surface: #ffffff;
-  --sunk: #e9edf4;
-  --ink: #142033;
-  --ink-2: #44516a;
-  --ink-3: #5c687e;
-  --line: #d9dfea;
-  --shell: #173a66;
-  --shell-ink: #ffffff;
-  --shell-ink-2: #c4d3ea;
-  --action: #1d4f8f;
-  --action-hover: #173f73;
+  --sunk: #f1f3f5;
+  --ink: #111827;
+  --ink-2: #4b5563;
+  --ink-3: #5f6875;
+  --line: #e5e7eb;
+  --shell: #ffffff;
+  --shell-ink: #111827;
+  --shell-ink-2: #4b5563;
+  --action: #2563eb;
+  --action-hover: #1d4ed8;
   --action-ink: #ffffff;
-  --focus: #2b6cd4;
-  --housing: #1b2433;
+  --focus: #2563eb;
+  --housing: #1f2937;
 
-  --red-lamp: #c5221f;
+  --red-lamp: #dc2626;
   --red-on-lamp: #ffffff;
-  --red-tint: #fdecea;
-  --red-text: #a41d1a;
-  --yellow-lamp: #f2b705;
+  --red-tint: #fee2e2;
+  --red-text: #b91c1c;
+  --yellow-lamp: #f5b301;
   --yellow-on-lamp: #2a2000;
-  --yellow-tint: #fdf3cf;
-  --yellow-text: #6e4f00;
-  --green-lamp: #18803a;
+  --yellow-tint: #fef3c7;
+  --yellow-text: #92400e;
+  --green-lamp: #15803d;
   --green-on-lamp: #ffffff;
-  --green-tint: #e4f3e8;
-  --green-text: #13652e;
+  --green-tint: #dcfce7;
+  --green-text: #166534;
   color-scheme: light;
 }
 
-/* Dark: the same notebook at night, on a laptop at home. */
+/* Dark: the same dashboard on gray-900, for evenings at home. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --page: #0e1522;
-    --surface: #162032;
-    --sunk: #1d293d;
-    --ink: #eef2f8;
-    --ink-2: #b9c4d6;
-    --ink-3: #8a97ad;
-    --line: #2a3850;
-    --shell: #10294a;
-    --shell-ink: #ffffff;
-    --shell-ink-2: #a9bddb;
-    --action: #8fb8f2;
-    --action-hover: #a9c8f5;
-    --action-ink: #0b1a30;
-    --focus: #8fb8f2;
-    --housing: #070b12;
+    --page: #111827;
+    --surface: #1f2937;
+    --sunk: #273244;
+    --ink: #f9fafb;
+    --ink-2: #d1d5db;
+    --ink-3: #a4abb6;
+    --line: #374151;
+    --shell: #1f2937;
+    --shell-ink: #f9fafb;
+    --shell-ink-2: #d1d5db;
+    --action: #60a5fa;
+    --action-hover: #93c5fd;
+    --action-ink: #0b1220;
+    --focus: #60a5fa;
+    --housing: #030712;
 
-    --red-lamp: #e5483f;
+    --red-lamp: #ef4444;
     --red-on-lamp: #1d0503;
-    --red-tint: #3a1715;
-    --red-text: #ffb3ab;
-    --yellow-lamp: #f5c22b;
+    --red-tint: #3b1518;
+    --red-text: #fca5a5;
+    --yellow-lamp: #fbbf24;
     --yellow-on-lamp: #241b00;
-    --yellow-tint: #362b0a;
-    --yellow-text: #f8d571;
-    --green-lamp: #3cb265;
+    --yellow-tint: #3a2c08;
+    --yellow-text: #fcd34d;
+    --green-lamp: #22c55e;
     --green-on-lamp: #04190b;
-    --green-tint: #11301b;
-    --green-text: #93dca8;
+    --green-tint: #0f2f1c;
+    --green-text: #86efac;
     color-scheme: dark;
   }
 }
 
 :root[data-theme='dark'] {
-  --page: #0e1522;
-  --surface: #162032;
-  --sunk: #1d293d;
-  --ink: #eef2f8;
-  --ink-2: #b9c4d6;
-  --ink-3: #8a97ad;
-  --line: #2a3850;
-  --shell: #10294a;
-  --shell-ink: #ffffff;
-  --shell-ink-2: #a9bddb;
-  --action: #8fb8f2;
-  --action-hover: #a9c8f5;
-  --action-ink: #0b1a30;
-  --focus: #8fb8f2;
-  --housing: #070b12;
+  --page: #111827;
+  --surface: #1f2937;
+  --sunk: #273244;
+  --ink: #f9fafb;
+  --ink-2: #d1d5db;
+  --ink-3: #a4abb6;
+  --line: #374151;
+  --shell: #1f2937;
+  --shell-ink: #f9fafb;
+  --shell-ink-2: #d1d5db;
+  --action: #60a5fa;
+  --action-hover: #93c5fd;
+  --action-ink: #0b1220;
+  --focus: #60a5fa;
+  --housing: #030712;
 
-  --red-lamp: #e5483f;
+  --red-lamp: #ef4444;
   --red-on-lamp: #1d0503;
-  --red-tint: #3a1715;
-  --red-text: #ffb3ab;
-  --yellow-lamp: #f5c22b;
+  --red-tint: #3b1518;
+  --red-text: #fca5a5;
+  --yellow-lamp: #fbbf24;
   --yellow-on-lamp: #241b00;
-  --yellow-tint: #362b0a;
-  --yellow-text: #f8d571;
-  --green-lamp: #3cb265;
+  --yellow-tint: #3a2c08;
+  --yellow-text: #fcd34d;
+  --green-lamp: #22c55e;
   --green-on-lamp: #04190b;
-  --green-tint: #11301b;
-  --green-text: #93dca8;
+  --green-tint: #0f2f1c;
+  --green-text: #86efac;
   color-scheme: dark;
 }
 
@@ -189,6 +190,18 @@ body {
   font-size: var(--text-base);
   line-height: 1.6;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Press feedback: the tap highlight is off, and most controls only have
+   hover styles, which a touchscreen never shows. A light ink veil over
+   whatever background the control has, in light and dark alike. */
+a:active,
+button:not(:disabled):active,
+summary:active {
+  background-image: linear-gradient(
+    color-mix(in oklab, var(--ink) 9%, transparent),
+    color-mix(in oklab, var(--ink) 9%, transparent)
+  );
 }
 
 ::selection {
@@ -245,12 +258,6 @@ p {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .lens-on {
-    transition:
-      opacity 220ms cubic-bezier(0.16, 1, 0.3, 1),
-      box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1),
-      transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
-  }
   .toast-in {
     animation: toast-in 260ms cubic-bezier(0.16, 1, 0.3, 1);
   }

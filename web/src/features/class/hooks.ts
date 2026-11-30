@@ -71,7 +71,7 @@ export function useClassWeek(weekId: string | undefined, previousId: string | un
 
   const loading = students.isPending || (ids.length > 0 && (marks.isPending || roster.isPending))
   const error = students.error ?? marks.error ?? roster.error
-  if (loading || error || !weekId) return { rows: [] as StudentWeek[], loading, error, thresholds }
+  if (loading || error || !weekId) return { rows: [] as StudentWeek[], previousCounts: null, loading, error, thresholds }
 
   const names = new Map((students.data ?? []).map((s) => [s.id, s.full_name]))
   const now = countMarks((marks.data ?? []).filter((m) => m.week_id === weekId))
@@ -86,7 +86,14 @@ export function useClassWeek(weekId: string | undefined, previousId: string | un
       const prev = wasThere.has(r.student_id) ? statusOf(before.get(r.student_id) ?? emptyCounts(), thresholds) : undefined
       return { id: r.student_id, name: names.get(r.student_id) ?? '', counts, status, trend: trend(status, prev) }
     })
-  return { rows, loading, error, thresholds }
+
+  // How many students were in each status the week before, for the KPI change line.
+  let previousCounts: Record<Status, number> | null = null
+  if (previousId && wasThere.size) {
+    previousCounts = { red: 0, yellow: 0, green: 0 }
+    for (const sid of wasThere) previousCounts[statusOf(before.get(sid) ?? emptyCounts(), thresholds)]++
+  }
+  return { rows, previousCounts, loading, error, thresholds }
 }
 
 export function useStudentHistory(studentId: string) {

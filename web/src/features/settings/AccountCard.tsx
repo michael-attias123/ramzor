@@ -34,7 +34,7 @@ export function AccountCard() {
         <Field label="שוב, לאימות" type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
         {error && <ErrorNote>{error}</ErrorNote>}
         <div className="flex flex-wrap gap-3">
-          <Button type="submit" disabled={busy}>{busy ? 'שומרים…' : 'שינוי סיסמה'}</Button>
+          <Button type="submit" variant="secondary" disabled={busy}>{busy ? 'שומרים…' : 'שינוי סיסמה'}</Button>
           <Button variant="secondary" onClick={() => supabase.auth.signOut()}>
             <LogOut size={18} aria-hidden />
             יציאה מהחשבון

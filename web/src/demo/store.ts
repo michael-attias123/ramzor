@@ -48,6 +48,11 @@ export function save() {
 // ?demo-login in the URL opens the demo already signed in (for screenshots and
 // the design detector, which cannot type into the login form).
 if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('demo-login')) write(SESSION_KEY, '1')
+// ?theme=dark or ?theme=light pins the theme (index.css honours data-theme), for screenshots of both.
+if (typeof location !== 'undefined') {
+  const theme = new URLSearchParams(location.search).get('theme')
+  if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme
+}
 
 export const isSignedIn = () => read(SESSION_KEY) === '1'
 export const setSignedIn = (on: boolean) => write(SESSION_KEY, on ? '1' : null)

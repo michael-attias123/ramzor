@@ -95,12 +95,15 @@ export function ThresholdsCard() {
         </p>
       )}
       {save.error && <div className="mt-3"><ErrorNote>השמירה לא הצליחה. נסו שוב.</ErrorNote></div>}
-      <div className="mt-4 flex flex-wrap gap-3">
-        <Button disabled={!dirty || save.isPending} onClick={() => save.mutate(t, { onSuccess: () => { setDraft(null); toast('הכללים נשמרו') } })}>
-          {save.isPending ? 'שומרים…' : 'שמירת הכללים'}
-        </Button>
-        {dirty && <Button variant="secondary" onClick={() => setDraft(null)}>ביטול השינוי</Button>}
-      </div>
+      {/* Saving appears only once something changed, so the screen keeps one primary action (the upload). */}
+      {(dirty || save.isPending) && (
+        <div className="mt-4 flex flex-wrap gap-3">
+          <Button disabled={save.isPending} onClick={() => save.mutate(t, { onSuccess: () => { setDraft(null); toast('הכללים נשמרו') } })}>
+            {save.isPending ? 'שומרים…' : 'שמירת הכללים'}
+          </Button>
+          <Button variant="secondary" disabled={save.isPending} onClick={() => setDraft(null)}>ביטול השינוי</Button>
+        </div>
+      )}
     </Section>
   )
 }

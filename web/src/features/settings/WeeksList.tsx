@@ -1,11 +1,14 @@
-import { Trash2 } from 'lucide-react'
-import { weekRange } from '@/lib/format'
+﻿import { Trash2 } from 'lucide-react'
+import { dayMonth, weekRange } from '@/lib/format'
+import { toISO } from '@/lib/dates'
 import { ConfirmButton } from '@/components/ui/ConfirmButton'
 import { ErrorNote, Section } from '@/components/ui/Section'
 import { useToast } from '@/components/ui/Toast'
 import { useDeleteWeek, useWeeks } from '@/features/class/hooks'
 
-const importedAt = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })
+const time = new Intl.DateTimeFormat('he-IL', { hour: '2-digit', minute: '2-digit' })
+/** "28/11, 21:31": the same day/month form as every other date in the app. */
+const importedAt = { format: (d: Date) => `${dayMonth(toISO(d))}, ${time.format(d)}` }
 
 export function WeeksList() {
   const weeks = useWeeks()

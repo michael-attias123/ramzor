@@ -1,4 +1,4 @@
-import { useId, type InputHTMLAttributes, type ReactNode } from 'react'
+﻿import { useId, type InputHTMLAttributes, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 
 interface FieldProps extends InputHTMLAttributes<HTMLInputElement> {
@@ -24,8 +24,8 @@ export function Field({ label, hint, error, end, className, ...props }: FieldPro
           aria-invalid={error ? true : undefined}
           aria-describedby={note ? `${id}-note` : undefined}
           className={cn(
-            'min-h-12 w-full rounded-xl border bg-surface px-4 text-ink placeholder:text-ink-3',
-            'border-line focus:border-focus focus:outline-none focus-visible:outline-3 focus-visible:outline-focus',
+            'min-h-12 w-full rounded-lg border bg-surface px-4 text-ink placeholder:text-ink-3',
+            'border-line focus:border-focus focus:ring-2 focus:ring-focus/25 focus:outline-none',
             error && 'border-red-lamp',
             end && 'pe-14',
           )}

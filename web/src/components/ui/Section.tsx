@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+﻿import type { ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 
 /** A titled block on a page: a surface with one heading, never nested. */
@@ -10,7 +10,7 @@ export function Section({ title, description, children, className, id }: {
   id?: string
 }) {
   return (
-    <section id={id} aria-labelledby={id ? `${id}-title` : undefined} className={cn('rounded-2xl border border-line bg-surface p-4 sm:p-6', className)}>
+    <section id={id} aria-labelledby={id ? `${id}-title` : undefined} className={cn('rounded-xl border border-line bg-surface p-4 shadow-[0_1px_2px_rgb(16_24_40/0.05)] sm:p-6', className)}>
       <h2 id={id ? `${id}-title` : undefined} className="text-xl font-semibold text-ink">
         {title}
       </h2>

@@ -3,7 +3,10 @@ import readXlsxFile from 'read-excel-file/node'
 import { NOT_A_RAMZOR_FILE, normalizeNationalId, parseWorkbook } from './parseWorkbook'
 
 const fixture = async (name: string) => {
-  const sheets = await readXlsxFile(decodeURIComponent(new URL(`../../../fixtures/${name}.xlsx`, import.meta.url).pathname))
+  const sheets = await readXlsxFile(
+      // A file URL's pathname is "/C:/..." on Windows; drop that leading slash.
+      decodeURIComponent(new URL(`../../../fixtures/${name}.xlsx`, import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1'),
+    )
   return sheets[0].data as unknown[][]
 }
 

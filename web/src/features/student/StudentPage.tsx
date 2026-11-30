@@ -1,4 +1,4 @@
-import { Link, useParams } from 'react-router-dom'
+﻿import { Link, useParams } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
 import { countMarks, emptyCounts, statusOf } from '@/lib/status'
 import { weekSummary } from '@/lib/summary'
@@ -7,31 +7,8 @@ import { StatusBadge } from '@/components/ui/StatusBadge'
 import { ErrorNote, Section } from '@/components/ui/Section'
 import { useSelectedWeek, useStudentHistory, useStudents, useThresholds } from '@/features/class/hooks'
 import type { MarkRow } from '@/features/class/api'
-import { RedGrid } from './RedGrid'
+import { WeekGrid } from './WeekGrid'
 import { WeekStrip } from './WeekStrip'
-
-function LessonChips({ marks, tone, label }: { marks: MarkRow[]; tone: string; label: string }) {
-  const byLesson = new Map<number, number>()
-  for (const m of marks) byLesson.set(m.lesson, (byLesson.get(m.lesson) ?? 0) + 1)
-  const lessons = [...byLesson.entries()].sort((a, b) => a[0] - b[0])
-  return (
-    <div>
-      <h3 className="mb-2 font-medium">{label}</h3>
-      {lessons.length === 0 ? (
-        <p className="text-ink-3">אין השבוע</p>
-      ) : (
-        <ul className="flex flex-wrap gap-2">
-          {lessons.map(([lesson, n]) => (
-            <li key={lesson} className={`rounded-full px-3 py-1 ${tone}`}>
-              שיעור <span className="num font-semibold">{lesson}</span>
-              {n > 1 && <> · <span className="num">{n}</span> פעמים</>}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  )
-}
 
 export function StudentPage() {
   const { studentId = '' } = useParams()
@@ -77,17 +54,9 @@ export function StudentPage() {
       </header>
 
       {inWeek && (
-        <>
-          <Section title="סימונים אדומים">
-            <RedGrid startsOn={week.starts_on} marks={thisWeek.filter((m) => m.color === 'red')} />
-          </Section>
-          <Section title="צהוב וירוק לפי שיעור" description="מספר השיעור כמו בקובץ, לאורך כל השבוע">
-            <div className="flex flex-col gap-5">
-              <LessonChips label="צהוב" tone="bg-yellow-tint text-yellow-text" marks={thisWeek.filter((m) => m.color === 'yellow')} />
-              <LessonChips label="ירוק" tone="bg-green-tint text-green-text" marks={thisWeek.filter((m) => m.color === 'green')} />
-            </div>
-          </Section>
-        </>
+        <Section title="הסימונים של השבוע" description="לפי יום ושיעור. אפשר לבחור אילו צבעים להציג.">
+          <WeekGrid startsOn={week.starts_on} marks={thisWeek} />
+        </Section>
       )}
 
       {strip.length > 1 && (
