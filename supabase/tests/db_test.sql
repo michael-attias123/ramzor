@@ -36,6 +36,8 @@ begin
     'anon can execute is_class_teacher';
   assert not has_function_privilege('anon', 'public.set_mark(uuid, uuid, date, int, text)', 'execute'),
     'anon can execute set_mark';
+  assert not has_function_privilege('anon', 'public.set_day_color(uuid, uuid, date, text)', 'execute'),
+    'anon can execute set_day_color';
   assert not has_table_privilege('authenticated', 'public.classes', 'insert'), 'teachers can create classes';
 end;
 $$;
@@ -261,6 +263,47 @@ begin
   begin
     perform public.set_mark('00000000-0000-0000-0000-0000000000a1', current_setting('test.dana')::uuid, '2026-12-01', 1, 'red');
     raise exception 'set_mark let a non-teacher in';
+  exception when insufficient_privilege then null;
+  end;
+end;
+$$;
+
+-- A day's color by hand ---------------------------------------------------------
+select public.test_login('00000000-0000-0000-0000-00000000000a');
+do $$
+declare
+  dana uuid := current_setting('test.dana')::uuid;
+begin
+  assert (select day_red_min_red from public.class_settings where class_id = '00000000-0000-0000-0000-0000000000a1') = 2,
+    'daily rule defaults missing';
+  perform public.set_day_color('00000000-0000-0000-0000-0000000000a1', dana, '2026-12-01', 'yellow');
+  perform public.set_day_color('00000000-0000-0000-0000-0000000000a1', dana, '2026-12-01', 'red');
+  assert (select array_agg(color) from public.day_colors where student_id = dana) = array['red'], 'day color not replaced';
+  perform public.set_day_color('00000000-0000-0000-0000-0000000000a1', dana, '2026-12-01', null);
+  assert not exists (select 1 from public.day_colors where student_id = dana), 'day color not cleared';
+
+  -- In a week never uploaded, it creates the week.
+  perform public.set_day_color('00000000-0000-0000-0000-0000000000a1', dana, '2026-12-22', 'green');
+  assert exists (select 1 from public.weeks where starts_on = '2026-12-20'), 'set_day_color did not create the week';
+  begin
+    perform public.set_day_color('00000000-0000-0000-0000-0000000000a1', dana, '2026-12-01', 'purple');
+    raise exception 'unknown day color accepted';
+  exception when invalid_parameter_value then null;
+  end;
+  -- Deleting the week takes its day colors.
+  delete from public.weeks where starts_on = '2026-12-20';
+  assert not exists (select 1 from public.day_colors where student_id = dana), 'day color survived deleting the week';
+  perform public.set_day_color('00000000-0000-0000-0000-0000000000a1', dana, '2026-12-01', 'red');
+end;
+$$;
+
+select public.test_login('00000000-0000-0000-0000-00000000000b');
+do $$
+begin
+  assert (select count(*) from public.day_colors) = 0, 'teacher B sees class A day colors';
+  begin
+    perform public.set_day_color('00000000-0000-0000-0000-0000000000a1', current_setting('test.dana')::uuid, '2026-12-01', 'green');
+    raise exception 'set_day_color let a non-teacher in';
   exception when insufficient_privilege then null;
   end;
 end;

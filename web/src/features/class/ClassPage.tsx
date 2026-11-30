@@ -1,6 +1,6 @@
 import { useDeferredValue, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowDown, ArrowUp, FileUp, PencilLine, Search, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, FileUp, PencilLine, Search, Table2, X } from 'lucide-react'
 import { STATUS_ORDER, countMarks, emptyCounts, type Counts, type Status } from '@/lib/status'
 import { cn } from '@/lib/cn'
 import { toISO, todayISO } from '@/lib/dates'
@@ -8,7 +8,9 @@ import { dayMonth, dayName } from '@/lib/format'
 import { STATUS_WORD, StatusBadge, StatusShape } from '@/components/ui/StatusBadge'
 import { ErrorNote } from '@/components/ui/Section'
 import { Button } from '@/components/ui/Button'
-import { useClassWeek, useSelectedWeek, useView, type StudentWeek } from './hooks'
+import { useClassWeek, useDayColors, useDayRule, useSelectedWeek, useView, type StudentWeek } from './hooks'
+import { dayColorsOf, type DayColor } from '@/lib/dayColor'
+import { DayColorBadge } from '@/features/marks/DayColorBadge'
 import type { MarkRow } from './api'
 import { DayTabs } from '@/features/marks/DayTabs'
 import { ViewToggle } from '@/features/marks/ViewToggle'
@@ -22,6 +24,8 @@ export function ClassPage() {
   const { weeks, list, week, previous, index, select } = useSelectedWeek()
   const { rows, weekMarks, previousCounts, loading, error } = useClassWeek(week?.id, previous?.id)
   const { view, setView, day, setDay } = useView(week?.starts_on, weekMarks.map((m) => m.day))
+  const dayRule = useDayRule()
+  const { manual } = useDayColors(week?.id)
   const [filter, setFilter] = useState<Status | null>(null)
   const [query, setQuery] = useState('')
   const q = useDeferredValue(query.trim())
@@ -41,6 +45,7 @@ export function ClassPage() {
   for (const r of rows) for (const c of ['red', 'yellow', 'green'] as const) if (onDay(r.id)[c] > 0) withColor[c]++
 
   const daily = view === 'day'
+  const colorOf = dayColorsOf(weekMarks, dayRule, manual)
   const shown = rows
     .filter((r) => (!filter || (daily ? onDay(r.id)[filter] > 0 : r.status === filter)) && (!q || r.name.includes(q)))
     .sort(daily ? byDay(onDay) : (a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || collator.compare(a.name, b.name))
@@ -64,15 +69,18 @@ export function ClassPage() {
             onChange={(d) => { setFilter(null); setDay(d) }}
             marked={new Set(weekMarks.flatMap((m) => (m.day ? [m.day] : [])))}
           />
-          {day <= todayISO() && (
-            <Link
-              to={`/mark?day=${day}`}
-              className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-lg border border-line bg-surface px-4 font-medium text-ink hover:bg-sunk"
-            >
-              <PencilLine size={18} aria-hidden />
-              סימון שיעור ביום {dayName(day)}
+          <div className="flex flex-wrap gap-2">
+            {day <= todayISO() && (
+              <Link to={`/mark?day=${day}`} className={LINK_BUTTON}>
+                <PencilLine size={18} aria-hidden />
+                סימון שיעור
+              </Link>
+            )}
+            <Link to={`/report?week=${week.starts_on}&day=${day}`} className={LINK_BUTTON}>
+              <Table2 size={18} aria-hidden />
+              דוח יומי להורדה
             </Link>
-          )}
+          </div>
         </div>
       )}
       {error ? (
@@ -119,7 +127,7 @@ export function ClassPage() {
               <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-[0_1px_2px_rgb(16_24_40/0.05)]">
                 {daily ? (
                   <p className="border-b border-line bg-sunk px-4 py-2 text-[0.9rem] text-ink-2">
-                    ליד כל שם: הסימונים ביום {dayName(day)}, לפי מספר השיעור
+                    ליד כל שם: הסימונים ביום {dayName(day)} לפי מספר השיעור, ובצד צבע היום
                   </p>
                 ) : (
                   /* From sm up the rows read as a table; this is its header (rows carry their own labels for screen readers). */
@@ -135,7 +143,7 @@ export function ClassPage() {
                 <ul>
                   {shown.map((r) =>
                     daily ? (
-                      <DayRow key={r.id} row={r} marks={dayMarks.filter((m) => m.student_id === r.id)} search={search} />
+                      <DayRow key={r.id} row={r} marks={dayMarks.filter((m) => m.student_id === r.id)} color={colorOf(r.id, day)} search={search} />
                     ) : (
                       <StudentRow key={r.id} row={r} search={search} />
                     ),
@@ -160,6 +168,8 @@ function countsLine({ red, yellow, green }: StudentWeek['counts']) {
   return parts.length ? parts.join(' · ') : 'אין סימונים'
 }
 
+const LINK_BUTTON =
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-line bg-surface px-4 font-medium text-ink hover:bg-sunk'
 const COUNT_COL = 'w-16 shrink-0 text-center'
 const TREND_COL = 'w-24 shrink-0'
 const STATUS_COL = 'w-[5.5rem] shrink-0'
@@ -227,14 +237,15 @@ function byDay(onDay: (id: string) => Counts) {
 const CHIP_TONE = { red: 'bg-red-tint text-red-text', yellow: 'bg-yellow-tint text-yellow-text', green: 'bg-green-tint text-green-text' } as const
 
 /** A student on one day: the name, and one chip per marked lesson (shape and lesson number). */
-function DayRow({ row, marks, search }: { row: StudentWeek; marks: MarkRow[]; search: string }) {
+function DayRow({ row, marks, color, search }: { row: StudentWeek; marks: MarkRow[]; color: DayColor | null; search: string }) {
   const sorted = [...marks].sort((a, b) => a.lesson - b.lesson)
   return (
     <li className="border-b border-line last:border-b-0">
       <Link
         to={`/student/${row.id}${search}`}
-        className="flex min-h-16 flex-col justify-center gap-1.5 px-4 py-3 hover:bg-sunk focus-visible:-outline-offset-3"
+        className="flex min-h-16 items-center gap-3 px-4 py-3 hover:bg-sunk focus-visible:-outline-offset-3"
       >
+        <span className="flex min-w-0 flex-1 flex-col gap-1.5">
         <span className="block truncate text-lg font-medium" title={row.name}>{row.name}</span>
         {sorted.length === 0 ? (
           <span className="text-[0.95rem] text-ink-2">אין סימונים</span>
@@ -252,6 +263,8 @@ function DayRow({ row, marks, search }: { row: StudentWeek; marks: MarkRow[]; se
             ))}
           </span>
         )}
+        </span>
+        {color && <DayColorBadge value={color} className="shrink-0" />}
       </Link>
     </li>
   )

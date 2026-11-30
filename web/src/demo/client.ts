@@ -175,6 +175,7 @@ function cascadeDelete(table: string, rows: Row[]) {
   const ids = new Set(rows.map((r) => r.id))
   db.week_students = db.week_students.filter((r) => !ids.has(r.week_id))
   db.marks = db.marks.filter((r) => !ids.has(r.week_id))
+  db.day_colors = db.day_colors.filter((r) => !ids.has(r.week_id))
 }
 
 function session() {

@@ -1,5 +1,5 @@
 import { supabase, unwrap } from '@/lib/supabase'
-import type { Thresholds } from '@/lib/status'
+import { DEFAULT_DAY_RULE, DEFAULT_THRESHOLDS, type Settings, type Thresholds } from '@/lib/status'
 import type { Color, ParsedWeek } from '@/import/types'
 
 export interface ClassRow {
@@ -24,6 +24,12 @@ export interface MarkRow {
   day: string | null
   lesson: number
 }
+/** A day color the teacher set by hand. */
+export interface DayColorRow {
+  student_id: string
+  day: string
+  color: Color
+}
 export interface RosterRow {
   week_id: string
   student_id: string
@@ -34,15 +40,37 @@ export async function fetchMyClass(): Promise<ClassRow | null> {
   return rows[0] ?? null
 }
 
-export async function fetchThresholds(classId: string): Promise<Thresholds | null> {
+type SettingsRow = Thresholds & { day_red_min_red: number; day_yellow_min_red: number; day_yellow_min_yellow: number }
+
+/** The weekly rule and the daily rule of the class. */
+export async function fetchSettings(classId: string): Promise<Settings> {
   const rows = unwrap(
-    await supabase.from('class_settings').select('red_min_red, yellow_min_red, yellow_min_yellow').eq('class_id', classId),
-  ) as Thresholds[]
-  return rows[0] ?? null
+    await supabase
+      .from('class_settings')
+      .select('red_min_red, yellow_min_red, yellow_min_yellow, day_red_min_red, day_yellow_min_red, day_yellow_min_yellow')
+      .eq('class_id', classId),
+  ) as Partial<SettingsRow>[]
+  const r = rows[0] ?? {}
+  return {
+    week: {
+      red_min_red: r.red_min_red ?? DEFAULT_THRESHOLDS.red_min_red,
+      yellow_min_red: r.yellow_min_red ?? DEFAULT_THRESHOLDS.yellow_min_red,
+      yellow_min_yellow: r.yellow_min_yellow ?? DEFAULT_THRESHOLDS.yellow_min_yellow,
+    },
+    day: {
+      red_min_red: r.day_red_min_red ?? DEFAULT_DAY_RULE.red_min_red,
+      yellow_min_red: r.day_yellow_min_red ?? DEFAULT_DAY_RULE.yellow_min_red,
+      yellow_min_yellow: r.day_yellow_min_yellow ?? DEFAULT_DAY_RULE.yellow_min_yellow,
+    },
+  }
 }
 
-export async function saveThresholds(classId: string, t: Thresholds) {
-  unwrap(await supabase.from('class_settings').upsert({ class_id: classId, ...t, updated_at: new Date().toISOString() }))
+export async function saveThresholds(classId: string, kind: 'week' | 'day', t: Thresholds) {
+  const columns =
+    kind === 'week'
+      ? t
+      : { day_red_min_red: t.red_min_red, day_yellow_min_red: t.yellow_min_red, day_yellow_min_yellow: t.yellow_min_yellow }
+  unwrap(await supabase.from('class_settings').upsert({ class_id: classId, ...columns, updated_at: new Date().toISOString() }))
 }
 
 export async function fetchWeeks(classId: string): Promise<WeekRow[]> {
@@ -110,6 +138,24 @@ export interface SetMark {
   studentId: string
   day: string
   lesson: number
+  color: Color | null
+}
+
+export async function fetchDayColors(classId: string, weekId: string): Promise<DayColorRow[]> {
+  return unwrap(
+    await supabase.from('day_colors').select('student_id, day, color').eq('class_id', classId).eq('week_id', weekId),
+  ) as DayColorRow[]
+}
+
+/** The teacher's color for a student's day; null goes back to the automatic one. */
+export async function setDayColor(classId: string, v: SetDayColor) {
+  unwrap(
+    await supabase.rpc('set_day_color', { p_class_id: classId, p_student_id: v.studentId, p_day: v.day, p_color: v.color }),
+  )
+}
+export interface SetDayColor {
+  studentId: string
+  day: string
   color: Color | null
 }
 

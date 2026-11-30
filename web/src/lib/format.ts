@@ -25,6 +25,9 @@ export function lessonsPhrase(lessons: number[]): string {
   return `שיעורים ${sorted.slice(0, -1).join(', ')} ו־${sorted[sorted.length - 1]}`
 }
 
+/** "תלמיד אחד", "3 תלמידים", "אין תלמידים" */
+export const studentsPhrase = (n: number) => (n === 0 ? 'אין תלמידים' : n === 1 ? 'תלמיד אחד' : `${n} תלמידים`)
+
 /** Hebrew list: "א, ב ו־ג" */
 export function joinHebrew(parts: string[]): string {
   if (parts.length <= 1) return parts.join('')

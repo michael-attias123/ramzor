@@ -5,12 +5,14 @@ import { weekSummary } from '@/lib/summary'
 import { weekRange } from '@/lib/format'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { ErrorNote, Section } from '@/components/ui/Section'
-import { useSelectedWeek, useStudentHistory, useStudents, useThresholds, useView } from '@/features/class/hooks'
+import { useClassWeek, useDayColors, useDayRule, useSelectedWeek, useStudentHistory, useStudents, useThresholds, useView } from '@/features/class/hooks'
+import { dayColorsOf } from '@/lib/dayColor'
 import { todayISO } from '@/lib/dates'
 import { dayName } from '@/lib/format'
 import { DayTabs } from '@/features/marks/DayTabs'
 import { ViewToggle } from '@/features/marks/ViewToggle'
 import { DayLessons } from './DayLessons'
+import { StudentStats } from './StudentStats'
 import type { MarkRow } from '@/features/class/api'
 import { WeekGrid } from './WeekGrid'
 import { WeekStrip } from './WeekStrip'
@@ -24,6 +26,9 @@ export function StudentPage() {
   const { search } = useLocation()
   const ownMarks = history.data?.marks.filter((m) => m.week_id === week?.id) ?? []
   const { view, setView, day, setDay } = useView(week?.starts_on, ownMarks.map((m) => m.day))
+  const { weekMarks } = useClassWeek(week?.id, undefined)
+  const dayRule = useDayRule()
+  const { manual } = useDayColors(week?.id)
 
   const back = (
     <Link to={`/${search}`} className="inline-flex min-h-11 items-center gap-1 font-medium text-action hover:underline">
@@ -45,6 +50,14 @@ export function StudentPage() {
   const inWeek = weekIds.has(week.id)
   const thisWeek = perWeek.get(week.id) ?? []
   const status = statusIn(week.id)
+  // The class's marks decide which days were school days; this student's own marks and choices decide the color.
+  const colorOf = dayColorsOf(weekMarks.length ? weekMarks : thisWeek.map((m) => ({ ...m, student_id: student.id })), dayRule, manual)
+  // Every mark of the student, dated; a mark from a file without dates counts on its week's Sunday.
+  const weekStart = new Map(list.map((w) => [w.id, w.starts_on]))
+  const statMarks = marks.flatMap((m) => {
+    const date = m.day ?? weekStart.get(m.week_id)
+    return date ? [{ color: m.color, date }] : []
+  })
   const strip = list.slice(0, 8).reverse().map((w) => ({ startsOn: w.starts_on, status: statusIn(w.id) }))
 
   return (
@@ -70,16 +83,20 @@ export function StudentPage() {
         >
           <div className="flex flex-col gap-4">
             <DayTabs startsOn={week.starts_on} value={day} onChange={setDay} marked={new Set(thisWeek.flatMap((m) => (m.day ? [m.day] : [])))} />
-            <DayLessons studentId={student.id} studentName={student.full_name} day={day} marks={thisWeek} canMark={day <= todayISO()} />
+            <DayLessons weekId={week.id} studentId={student.id} studentName={student.full_name} day={day} marks={thisWeek} canMark={day <= todayISO()} />
           </div>
         </Section>
       ) : (
         inWeek && (
-          <Section title="הסימונים של השבוע" description="לפי יום ושיעור. אפשר לבחור אילו צבעים להציג.">
-            <WeekGrid startsOn={week.starts_on} marks={thisWeek} />
+          <Section title="הסימונים של השבוע" description="לפי יום ושיעור. בעמודת הסיכום הצבע של כל יום. אפשר לבחור אילו צבעים להציג.">
+            <WeekGrid startsOn={week.starts_on} marks={thisWeek} dayColorOf={(d) => colorOf(student.id, d)} />
           </Section>
         )
       )}
+
+      <Section title="סטטיסטיקה" description="איזה חלק מהשיעורים שסומנו היה בכל צבע. שיעור בלי סימון לא נספר.">
+        <StudentStats marks={statMarks} />
+      </Section>
 
       {strip.length > 1 && (
         <Section title="השבועות האחרונים" description="בחירה בשבוע מציגה אותו">

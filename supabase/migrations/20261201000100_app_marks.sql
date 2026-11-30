@@ -10,10 +10,49 @@ alter table public.marks
   add column source text not null default 'file' check (source in ('file', 'app')),
   add constraint marks_app_has_day check (source <> 'app' or day is not null);
 
+-- ensure_week: the id of the week (Sunday to Saturday) holding p_day, created
+-- when it was never uploaded and p_create is true, with the roster of the
+-- latest earlier week (or, failing that, the nearest later one). Null when it
+-- does not exist and p_create is false. Security invoker: RLS still applies.
+create function public.ensure_week(p_class_id uuid, p_day date, p_create boolean)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_starts date := p_day - extract(dow from p_day)::int;
+  v_week_id uuid;
+begin
+  if not public.is_class_teacher(p_class_id) then
+    raise exception 'not a teacher of this class' using errcode = '42501';
+  end if;
+  select id into v_week_id from public.weeks where class_id = p_class_id and starts_on = v_starts;
+  if v_week_id is not null or not p_create then
+    return v_week_id;
+  end if;
+
+  insert into public.weeks (class_id, starts_on, ends_on, imported_by)
+  values (p_class_id, v_starts, v_starts + 6, (select auth.uid()))
+  returning id into v_week_id;
+
+  insert into public.week_students (week_id, class_id, student_id)
+  select v_week_id, p_class_id, ws.student_id
+  from public.week_students ws
+  where ws.week_id = (
+    select w.id from public.weeks w
+    where w.class_id = p_class_id and w.id <> v_week_id
+    order by w.starts_on > v_starts, abs(w.starts_on - v_starts)
+    limit 1
+  )
+  on conflict do nothing;
+  return v_week_id;
+end;
+$$;
+
 -- set_mark: gives one student one color in one lesson on one day, replacing
--- whatever that lesson had; p_color null clears the lesson. The week (Sunday
--- to Saturday) is created when it was never uploaded, with the roster of the
--- latest earlier week (or, failing that, the nearest later one).
+-- whatever that lesson had; p_color null clears the lesson. The week is
+-- created when it was never uploaded (ensure_week).
 -- Security invoker: RLS still applies.
 create function public.set_mark(
   p_class_id uuid,
@@ -28,7 +67,6 @@ security invoker
 set search_path = ''
 as $$
 declare
-  v_starts date;
   v_week_id uuid;
 begin
   if not public.is_class_teacher(p_class_id) then
@@ -44,27 +82,9 @@ begin
     raise exception 'unknown student' using errcode = '22023';
   end if;
 
-  v_starts := p_day - extract(dow from p_day)::int;
-  select id into v_week_id from public.weeks where class_id = p_class_id and starts_on = v_starts;
-
+  v_week_id := public.ensure_week(p_class_id, p_day, p_color is not null);
   if v_week_id is null then
-    if p_color is null then
-      return;
-    end if;
-    insert into public.weeks (class_id, starts_on, ends_on, imported_by)
-    values (p_class_id, v_starts, v_starts + 6, (select auth.uid()))
-    returning id into v_week_id;
-
-    insert into public.week_students (week_id, class_id, student_id)
-    select v_week_id, p_class_id, ws.student_id
-    from public.week_students ws
-    where ws.week_id = (
-      select w.id from public.weeks w
-      where w.class_id = p_class_id and w.id <> v_week_id
-      order by w.starts_on > v_starts, abs(w.starts_on - v_starts)
-      limit 1
-    )
-    on conflict do nothing;
+    return;
   end if;
 
   insert into public.week_students (week_id, class_id, student_id)
@@ -162,5 +182,11 @@ begin
 end;
 $$;
 
-revoke execute on function public.set_mark(uuid, uuid, date, int, text) from public, anon;
-grant execute on function public.set_mark(uuid, uuid, date, int, text) to authenticated, service_role;
+revoke execute on function
+  public.ensure_week(uuid, date, boolean),
+  public.set_mark(uuid, uuid, date, int, text)
+  from public, anon;
+grant execute on function
+  public.ensure_week(uuid, date, boolean),
+  public.set_mark(uuid, uuid, date, int, text)
+  to authenticated, service_role;

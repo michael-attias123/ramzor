@@ -59,6 +59,7 @@
   --color-red-tint: var(--red-tint);
   --color-red-text: var(--red-text);
   --color-yellow-lamp: var(--yellow-lamp);
+  --color-yellow-line: var(--yellow-line);
   --color-yellow-on-lamp: var(--yellow-on-lamp);
   --color-yellow-tint: var(--yellow-tint);
   --color-yellow-text: var(--yellow-text);
@@ -96,6 +97,8 @@
   --red-tint: #fee2e2;
   --red-text: #b91c1c;
   --yellow-lamp: #f5b301;
+  /* The lamp is too light for a 2px chart line on white; this amber keeps 3:1. */
+  --yellow-line: #d97706;
   --yellow-on-lamp: #2a2000;
   --yellow-tint: #fef3c7;
   --yellow-text: #92400e;
@@ -130,6 +133,7 @@
     --red-tint: #3b1518;
     --red-text: #fca5a5;
     --yellow-lamp: #fbbf24;
+    --yellow-line: #fbbf24;
     --yellow-on-lamp: #241b00;
     --yellow-tint: #3a2c08;
     --yellow-text: #fcd34d;
@@ -163,6 +167,7 @@
   --red-tint: #3b1518;
   --red-text: #fca5a5;
   --yellow-lamp: #fbbf24;
+  --yellow-line: #fbbf24;
   --yellow-on-lamp: #241b00;
   --yellow-tint: #3a2c08;
   --yellow-text: #fcd34d;

@@ -1,5 +1,5 @@
 import { db, setSignedIn } from './store'
-import { importWeek, setMark } from './rpc'
+import { importWeek, setDayColor, setMark } from './rpc'
 import { DEMO_CLASS, createEmptyClass } from './seed'
 
 const args = (over: Record<string, unknown> = {}) => ({
@@ -116,6 +116,21 @@ describe('demo set_mark', () => {
     expect(roster(week.id)).toEqual(roster(id))
     mark({ p_day: '2026-12-16', p_color: null })
     expect(db.weeks.some((w) => w.class_id === DEMO_CLASS && w.starts_on === '2026-12-13')).toBe(false)
+  })
+
+  it('keeps a day color by hand, replaces it, and clears it', () => {
+    weekId()
+    const color = (c: string | null, day = '2026-11-30') => setDayColor({ p_class_id: DEMO_CLASS, p_student_id: yoav(), p_day: day, p_color: c })
+    const mine = () => db.day_colors.filter((r) => r.student_id === yoav()).map((r) => `${r.day}:${r.color}`)
+    color('yellow')
+    color('red')
+    expect(mine()).toEqual(['2026-11-30:red'])
+    color(null)
+    expect(mine()).toEqual([])
+    expect(() => color('purple')).toThrow('unknown color')
+    // In a week never uploaded it creates the week; deleting the week takes the color with it.
+    color('green', '2026-12-22')
+    expect(db.weeks.some((w) => w.class_id === DEMO_CLASS && w.starts_on === '2026-12-20')).toBe(true)
   })
 
   it('validates like the SQL', () => {

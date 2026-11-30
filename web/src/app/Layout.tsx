@@ -6,7 +6,7 @@ import { useClass } from './ClassContext'
 function Tab({ to, children }: { to: string; children: React.ReactNode }) {
   const { pathname } = useLocation()
   // A student's page belongs to "הכיתה".
-  const active = to === '/' ? !pathname.startsWith('/manage') && !pathname.startsWith('/mark') : pathname.startsWith(to)
+  const active = to === '/' ? !['/manage', '/mark', '/report'].some((p) => pathname.startsWith(p)) : pathname.startsWith(to)
   return (
     <NavLink
       to={to}
@@ -44,6 +44,7 @@ export function Layout() {
           <nav aria-label="ראשי" className="-mb-px flex gap-1">
             <Tab to="/">הכיתה</Tab>
             <Tab to="/mark">סימון</Tab>
+            <Tab to="/report">דוח יומי</Tab>
             <Tab to="/manage">ניהול כיתה</Tab>
           </nav>
         </div>

@@ -1,6 +1,6 @@
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
-import { DEFAULT_THRESHOLDS, countMarks, emptyCounts, statusOf, trend, type Counts, type Status, type Thresholds } from '@/lib/status'
+import { DEFAULT_DAY_RULE, DEFAULT_THRESHOLDS, countMarks, emptyCounts, statusOf, trend, type Counts, type Settings, type Status, type Thresholds } from '@/lib/status'
 import { useClass } from '@/app/ClassContext'
 import type { Color, ParsedWeek } from '@/import/types'
 import { addDays, todayISO } from '@/lib/dates'
@@ -9,6 +9,7 @@ import * as api from './api'
 export const keys = {
   all: (classId: string) => ['class', classId] as const,
   thresholds: (classId: string) => ['class', classId, 'thresholds'] as const,
+  dayColors: (classId: string, weekId: string) => ['class', classId, 'day-colors', weekId] as const,
   weeks: (classId: string) => ['class', classId, 'weeks'] as const,
   students: (classId: string) => ['class', classId, 'students'] as const,
   marks: (classId: string, weekIds: string[]) => ['class', classId, 'marks', ...weekIds] as const,
@@ -16,10 +17,49 @@ export const keys = {
   student: (classId: string, studentId: string) => ['class', classId, 'student', studentId] as const,
 }
 
-export function useThresholds(): Thresholds {
+export function useSettings(): Settings {
   const { id } = useClass()
-  const q = useQuery({ queryKey: keys.thresholds(id), queryFn: () => api.fetchThresholds(id) })
-  return q.data ?? DEFAULT_THRESHOLDS
+  const q = useQuery({ queryKey: keys.thresholds(id), queryFn: () => api.fetchSettings(id) })
+  return q.data ?? { week: DEFAULT_THRESHOLDS, day: DEFAULT_DAY_RULE }
+}
+
+/** The weekly rule. */
+export function useThresholds(): Thresholds {
+  return useSettings().week
+}
+
+/** The daily rule. */
+export function useDayRule(): Thresholds {
+  return useSettings().day
+}
+
+/** The day colors the teacher set by hand in one week, by "studentId|day". */
+export function useDayColors(weekId: string | undefined) {
+  const { id } = useClass()
+  const q = useQuery({
+    queryKey: keys.dayColors(id, weekId ?? ''),
+    queryFn: () => api.fetchDayColors(id, weekId!),
+    enabled: !!weekId,
+  })
+  const pending = useMutationState({
+    filters: { mutationKey: setDayColorKey(id), status: 'pending' },
+    select: (m) => m.state.variables as api.SetDayColor,
+  })
+  const manual = new Map<string, Color | null>((q.data ?? []).map((r) => [`${r.student_id}|${r.day}`, r.color]))
+  for (const p of pending) manual.set(`${p.studentId}|${p.day}`, p.color)
+  return { manual, isPending: !!weekId && q.isPending, error: q.error }
+}
+
+const setDayColorKey = (classId: string) => ['set-day-color', classId] as const
+
+export function useSetDayColor() {
+  const { id } = useClass()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationKey: setDayColorKey(id),
+    mutationFn: (v: api.SetDayColor) => api.setDayColor(id, v),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.all(id) }),
+  })
 }
 
 export function useWeeks() {
@@ -131,7 +171,7 @@ export function useSaveThresholds() {
   const { id } = useClass()
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (t: Thresholds) => api.saveThresholds(id, t),
+    mutationFn: ({ kind, rule }: { kind: 'week' | 'day'; rule: Thresholds }) => api.saveThresholds(id, kind, rule),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.thresholds(id) }),
   })
 }

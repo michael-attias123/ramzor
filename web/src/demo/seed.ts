@@ -7,6 +7,16 @@ import type { Db, Row } from './store'
 export const DEMO_TEACHER = '00000000-0000-4000-8000-00000000d3e0'
 export const DEMO_CLASS = '00000000-0000-4000-8000-0000000c1a55'
 
+/** The column defaults of class_settings. */
+const DEFAULT_SETTINGS = {
+  red_min_red: 3,
+  yellow_min_red: 1,
+  yellow_min_yellow: 2,
+  day_red_min_red: 2,
+  day_yellow_min_red: 1,
+  day_yellow_min_yellow: 1,
+}
+
 const STUDENTS: [string, string][] = [
   ['012345674', 'אברהמי נועה'], ['204518732', 'בן דוד יואב'], ['311298745', 'גולן מאיה'], ['208877451', 'דהן איתי'],
   ['325501987', 'הלוי שירה'], ['207733168', 'וקנין עומר'], ['318842096', 'זילברמן תמר'], ['209914573', 'חדד אורי'],
@@ -80,11 +90,12 @@ export function createSeed(): Db {
   return {
     classes: [{ id: DEMO_CLASS, name: 'ח1', created_at: '2026-09-01T08:00:00Z' }],
     class_teachers: [{ class_id: DEMO_CLASS, user_id: DEMO_TEACHER }],
-    class_settings: [{ class_id: DEMO_CLASS, red_min_red: 3, yellow_min_red: 1, yellow_min_yellow: 2 }],
+    class_settings: [{ class_id: DEMO_CLASS, ...DEFAULT_SETTINGS }],
     students,
     weeks,
     week_students,
     marks,
+    day_colors: [],
   }
 }
 
@@ -94,10 +105,11 @@ export function createEmptyClass(name: string): Db {
   return {
     classes: [{ id, name, created_at: new Date().toISOString() }],
     class_teachers: [{ class_id: id, user_id: DEMO_TEACHER }],
-    class_settings: [{ class_id: id, red_min_red: 3, yellow_min_red: 1, yellow_min_yellow: 2 }],
+    class_settings: [{ class_id: id, ...DEFAULT_SETTINGS }],
     students: [],
     weeks: [],
     week_students: [],
     marks: [],
+    day_colors: [],
   }
 }

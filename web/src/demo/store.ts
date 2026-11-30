@@ -31,7 +31,15 @@ function load(): Db {
   const saved = read(DB_KEY)
   if (saved) {
     try {
-      return JSON.parse(saved) as Db
+      const db = JSON.parse(saved) as Db
+      // Saved before a table or a settings column existed: add them, as a migration would.
+      db.day_colors ??= []
+      for (const s of db.class_settings ?? []) {
+        s.day_red_min_red ??= 2
+        s.day_yellow_min_red ??= 1
+        s.day_yellow_min_yellow ??= 1
+      }
+      return db
     } catch {
       // Fall through to a fresh seed.
     }
@@ -90,6 +98,7 @@ export function uuid(): string {
 export const PRIMARY_KEYS: Record<string, string[]> = {
   class_teachers: ['class_id', 'user_id'],
   week_students: ['week_id', 'student_id'],
+  day_colors: ['student_id', 'day'],
   class_settings: ['class_id'],
 }
 

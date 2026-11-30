@@ -18,7 +18,8 @@ export function SettingsPage() {
       <UploadCard />
       <DemoClassCard />
       <WeeksList />
-      <ThresholdsCard />
+      <ThresholdsCard kind="week" />
+      <ThresholdsCard kind="day" />
       <RosterCard />
       <AccountCard />
     </div>

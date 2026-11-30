@@ -90,6 +90,26 @@ export function importWeek(args: Record<string, unknown>): string {
   return weekId
 }
 
+/** ensure_week: the id of the week holding this day, created (with the latest roster) when asked. */
+function ensureWeek(classId: string, day: string, create: boolean): string | null {
+  if (!isClassTeacher(classId)) throw new PgError('not a teacher of this class', '42501')
+  const startsOn = weekStart(day)
+  const found = db.weeks.find((w) => w.class_id === classId && w.starts_on === startsOn)
+  if (found || !create) return (found?.id as string | undefined) ?? null
+  const week = { id: uuid(), class_id: classId, starts_on: startsOn, ends_on: addDays(startsOn, 6), imported_at: new Date().toISOString(), imported_by: currentUserId() }
+  // The roster of the latest earlier week, or else the nearest later one.
+  const others = db.weeks.filter((w) => w.class_id === classId)
+  const distance = (w: (typeof others)[number]) => Math.abs(Date.parse(w.starts_on) - Date.parse(startsOn))
+  const from = [...others].sort((a, b) => Number(a.starts_on > startsOn) - Number(b.starts_on > startsOn) || distance(a) - distance(b))[0]
+  db.weeks.push(week)
+  if (from) {
+    for (const r of db.week_students.filter((r) => r.week_id === from.id)) {
+      db.week_students.push({ week_id: week.id, class_id: classId, student_id: r.student_id })
+    }
+  }
+  return week.id
+}
+
 /** set_mark: one color for one student in one lesson on one day; null clears it. */
 export function setMark(args: Record<string, unknown>): null {
   const classId = args.p_class_id as string
@@ -105,23 +125,8 @@ export function setMark(args: Record<string, unknown>): null {
   if (color !== null && !['green', 'yellow', 'red'].includes(color)) throw new PgError('unknown color', '22023')
   if (!db.students.some((s) => s.id === studentId && s.class_id === classId)) throw new PgError('unknown student', '22023')
 
-  const startsOn = weekStart(day)
-  let week = db.weeks.find((w) => w.class_id === classId && w.starts_on === startsOn)
-  if (!week) {
-    if (color === null) return null
-    week = { id: uuid(), class_id: classId, starts_on: startsOn, ends_on: addDays(startsOn, 6), imported_at: new Date().toISOString(), imported_by: currentUserId() }
-    db.weeks.push(week)
-    // The roster of the latest earlier week, or else the nearest later one.
-    const others = db.weeks.filter((w) => w.class_id === classId && w.id !== week!.id)
-    const distance = (w: (typeof others)[number]) => Math.abs(Date.parse(w.starts_on) - Date.parse(startsOn))
-    const from = [...others].sort((a, b) => Number(a.starts_on > startsOn) - Number(b.starts_on > startsOn) || distance(a) - distance(b))[0]
-    if (from) {
-      for (const r of db.week_students.filter((r) => r.week_id === from.id)) {
-        db.week_students.push({ week_id: week.id, class_id: classId, student_id: r.student_id })
-      }
-    }
-  }
-  const weekId = week.id as string
+  const weekId = ensureWeek(classId, day, color !== null)
+  if (!weekId) return null
   if (!db.week_students.some((r) => r.week_id === weekId && r.student_id === studentId)) {
     db.week_students.push({ week_id: weekId, class_id: classId, student_id: studentId })
   }
@@ -130,7 +135,30 @@ export function setMark(args: Record<string, unknown>): null {
   return null
 }
 
+/** set_day_color: the teacher's color for a student's day; null goes back to the automatic one. */
+export function setDayColor(args: Record<string, unknown>): null {
+  const classId = args.p_class_id as string
+  const studentId = args.p_student_id as string
+  const day = args.p_day as string | null
+  const color = (args.p_color ?? null) as string | null
+
+  if (!isClassTeacher(classId)) throw new PgError('not a teacher of this class', '42501')
+  if (!day) throw new PgError('a day color needs a day', '22023')
+  if (color !== null && !['green', 'yellow', 'red'].includes(color)) throw new PgError('unknown color', '22023')
+  if (!db.students.some((s) => s.id === studentId && s.class_id === classId)) throw new PgError('unknown student', '22023')
+
+  db.day_colors = db.day_colors.filter((r) => !(r.student_id === studentId && r.day === day))
+  if (color === null) return null
+  const weekId = ensureWeek(classId, day, true)!
+  if (!db.week_students.some((r) => r.week_id === weekId && r.student_id === studentId)) {
+    db.week_students.push({ week_id: weekId, class_id: classId, student_id: studentId })
+  }
+  db.day_colors.push({ week_id: weekId, class_id: classId, student_id: studentId, day, color, set_by: currentUserId(), updated_at: new Date().toISOString() })
+  return null
+}
+
 export const RPCS: Record<string, (args: Record<string, unknown>) => unknown> = {
   import_week: importWeek,
   set_mark: setMark,
+  set_day_color: setDayColor,
 }

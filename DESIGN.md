@@ -351,7 +351,7 @@ Three equal cards, one per status, that are also the list's filter. Each is tint
 
 ### Navigation
 - **App bar:** white with a hairline bottom border; the traffic-light mark, the wordmark "רמזור" (title type), a hairline divider and the class name in slate.
-- **Tabs:** three tabs (הכיתה, סימון, ניהול כיתה), 48px tall, weight 500. Inactive tabs are slate and gain a sunken-gray fill on hover. The active tab is blue with a 3px blue underline sitting on the bar's bottom border, in the manner of Google Classroom. A student's page counts as part of הכיתה.
+- **Tabs:** four tabs (הכיתה, סימון, דוח יומי, ניהול כיתה), 48px tall, 12px side padding on a phone and 16px from sm up, weight 500. Inactive tabs are slate and gain a sunken-gray fill on hover. The active tab is blue with a 3px blue underline sitting on the bar's bottom border, in the manner of Google Classroom. A student's page counts as part of הכיתה.
 - **Week switcher:** the page title with two 44px round arrow buttons (white, hairline border) at its end; an unavailable direction fades to 35%. On a phone the title steps down to 1.375rem so it stays on one line.
 - **View switch:** "שבועי / יומי" as a two-part segmented control on a sunken-gray track; the chosen part is a white chip with a soft shadow. Full width on a phone, 256px from sm up.
 - **Day tabs:** the week's seven days in one row of equal buttons (letter over date), at least 56px tall; the chosen day takes the blue tint with a blue ring, a day with marks carries a small slate dot, and days still ahead are disabled where marking is involved.
@@ -361,6 +361,15 @@ On a student's page, recent weeks sit in a horizontally scrolling row of 12px ti
 
 ### Marking
 Marking a lesson uses three buttons per student or lesson (red, yellow, green; each with its shape and word), white with a hairline border when off, and the status tint with a lamp-colored border and ring when on. At most one is on; pressing it again clears the lesson. On a phone the student's name sits above the three buttons; from sm up they share a row. The lesson picker is a grid of numbered buttons (four across on a phone, eight from sm up) styled like the day tabs. In the daily class list, a student's marks are tinted chips with the shape and the lesson number.
+
+### Day Color
+A day's color is a status pill (tint, shape, word); when the teacher set it by hand a small hand icon follows the word ("נקבע ידנית" for screen readers). In the student's week grid it is the column right after the day's letter, so a phone never scrolls to find it: the tinted cell with a 2px lamp-colored border and the shape; a day without a color is a dashed hairline cell. On a phone the grid drops the dates beside the day letters and tightens its cell spacing to 2px so lessons 1 to 8 fit without scrolling. On the student's daily view the color sits in a sunken block above the lessons, with three buttons to override it.
+
+### Day Report
+A table card: the student column is sticky at the start edge, the lessons scroll inside the card on a phone, each marked lesson is a tinted cell with its shape, and the day color column holds pills. Totals per color sit in a footer, each row headed by its tinted label. Downloads are secondary buttons above the table. The PDF uses the light tokens on white whatever the theme.
+
+### Student Statistics
+Range presets (2×2 on a phone, one row from sm up) and the color choice sit above everything they scope. The share is the one hero figure (3rem, semibold), with the counts and the other two colors' shares in caption text beside their shapes. The line chart is one series: a 2px line in the chosen color (yellow uses its own amber line token so the line keeps 3:1 on white), a 10% wash under it, hairline grid at 0, 50 and 100%, the newest value labelled at its end dot. Time runs right to left like the week strip. A period with no marked lesson breaks the line. Hover or arrow keys move a crosshair with a tooltip (value first, then the period and counts); a "הצגה כטבלה" disclosure holds the same numbers.
 
 ### Toast
 A dark housing-colored chip at the bottom center, 12px radius, white text with a green check, announced politely to screen readers. It slides up 8px and fades in over 260ms (`cubic-bezier(0.16, 1, 0.3, 1)`) only when the user has not asked for reduced motion, and leaves after 4 seconds.

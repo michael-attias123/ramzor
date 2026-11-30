@@ -11,7 +11,7 @@ import { DayTabs } from './DayTabs'
 import { MarkButtons } from './MarkButtons'
 
 const collator = new Intl.Collator('he')
-const LESSONS = [0, 1, 2, 3, 4, 5, 6, 7]
+const LESSONS = [0, 1, 2, 3, 4, 5, 6, 7, 8]
 const isDay = (s: string | null): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s)
 
 /**
@@ -116,7 +116,7 @@ export function MarkPage() {
 
       <div className="flex flex-col gap-2">
         <p id="lesson-label" className="font-medium">שיעור</p>
-        <div role="group" aria-labelledby="lesson-label" className="grid grid-cols-4 gap-1.5 sm:grid-cols-8">
+        <div role="group" aria-labelledby="lesson-label" className="grid grid-cols-5 gap-1.5 sm:grid-cols-9">
           {lessons.map((l) => {
             const on = l === lesson
             return (

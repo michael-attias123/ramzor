@@ -31,11 +31,15 @@ The status is the teacher's own rule, not the system's: thresholds the teacher s
 
 ## Capabilities and Constraints
 
-- Screens: login, class view (the week at a glance), student view (week detail and history), marking (one lesson for the whole class), class management (upload, weeks, thresholds, roster, account).
+- Screens: login, class view (the week at a glance), student view (week detail and history), marking (one lesson for the whole class), day report (the whole class on one day, downloadable as PDF and Word), class management (upload, weeks, thresholds, roster, account).
 - Weekly or daily: the class and student views switch between the week and one chosen day. The daily class view lists each student's marks that day by lesson; the daily student view lists the day's lessons, each markable. The choice is remembered on the device.
 - Marks come from the uploaded files or from the app. In the app a teacher gives a student one color per lesson (or clears it), either from the marking tab (pick day and lesson, then each student) or from a student's daily view. Each tap is saved at once. Marking a day in a week that was never uploaded creates that week with the latest class list; marking needs a class list, so the first week still comes from the files.
 - Status rule: red when red marks ≥ `red_min_red` (default 3); otherwise yellow when red ≥ `yellow_min_red` (1) or yellow ≥ `yellow_min_yellow` (2); otherwise green. Per week.
 - Lesson numbers are lesson hours. When a green or yellow export has no day, its lesson numbers count for the whole week.
+- Lessons run 0 to 8 (0 is the early lesson, shown in tables only when someone was marked in it).
+- Day color: each student's day gets a color from that day's marks by a separate daily rule (class management; defaults red from 2 red marks, yellow from 1 red or 1 yellow). The teacher can override it on the student's daily view; the override is kept and can be cleared back to automatic. A day with no marks in the class and no override has no color. It shows in the daily class list, as a summary column next to each day in the student's week grid, and in the day report.
+- Day report: a student × lesson table for one day with each student's day color and totals per color; downloads as PDF (pages drawn in the browser) and Word (.docx, a real editable right-to-left table that also opens in Google Docs). Files are made on the device and sent nowhere.
+- Student statistics: the share of marked lessons in a chosen color (red by default) over a chosen range (last week, last month, 3 months, all time), with the other two colors beside it, and a line over time (by day for a week, by week otherwise). Lessons with no mark are no data: they are left out of every share, and a period with none has no point.
 - Re-uploading one color replaces only that color's file marks for the week. Marks made in the app stay, and where the teacher marked a lesson in the app, the file's mark for that lesson is skipped.
 - Terminology: "סימון" (a mark), "שיעור" (lesson), "שבוע" (week, Sunday to Saturday), "הכיתה", "ניהול כיתה".
 
