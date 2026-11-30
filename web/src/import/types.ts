@@ -25,6 +25,14 @@ export interface ParsedFile {
   endsOn: string
   students: ParsedStudent[]
   marks: ParsedMark[]
+  /**
+   * True when the file has lesson columns with no date above them (a daily
+   * export, or one that doesn't say when): its marks have no day until the
+   * user picks one.
+   */
+  undated: boolean
+  /** The day the title names when it covers a single day (DD/MM/YYYY - same date), else null. */
+  suggestedDay: string | null
 }
 
 /** The three (or fewer) files of one week, combined and checked. */
@@ -35,4 +43,6 @@ export interface ParsedWeek {
   colors: Color[]
   students: ParsedStudent[]
   marks: ParsedMark[]
+  /** Colors whose file had no dates: the user picks the day before saving. */
+  undated: { color: Color; suggestedDay: string | null }[]
 }

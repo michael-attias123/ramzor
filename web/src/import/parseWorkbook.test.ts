@@ -40,6 +40,22 @@ describe('parseWorkbook on the fixtures', () => {
       [''],
     ])
     expect(f.marks.map((m) => [m.day, m.lesson])).toEqual([[null, 1], [null, 2], [null, 6]])
+    expect(f).toMatchObject({ undated: true, suggestedDay: null })
+  })
+
+  it('reads a daily export: the week around its day, and that day as the suggestion', () => {
+    const f = parseWorkbook([
+      ['יא2 - טבלת התנהגות שבועית - אדום - 01/12/2026 - 01/12/2026'],
+      [''],
+      ['ת.ז', 'שם התלמיד', 'כיתה', '1', '2'],
+      [218970887, 'ארזי סתיו', 'יא2', 'V', null],
+    ])
+    expect(f).toMatchObject({ startsOn: '2026-11-29', endsOn: '2026-12-05', undated: true, suggestedDay: '2026-12-01' })
+    expect(f.marks).toEqual([{ nationalId: '218970887', color: 'red', day: null, lesson: 1 }])
+  })
+
+  it('marks a fully dated file as dated', async () => {
+    expect(parseWorkbook(await fixture('red'))).toMatchObject({ undated: false, suggestedDay: null })
   })
 
   it('reads the red layout: a day header, then its lesson columns', async () => {

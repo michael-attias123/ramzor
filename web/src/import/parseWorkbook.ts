@@ -1,3 +1,4 @@
+import { addDays, weekday } from '@/lib/dates'
 import { COLOR_LABEL, type Color, type ParsedFile, type ParsedMark, type ParsedStudent } from './types'
 
 /** Every error a teacher can see is one plain Hebrew sentence. */
@@ -58,10 +59,11 @@ interface Column {
 }
 
 /**
- * Reads one weekly export (the first sheet, as rows of cells) into a typed
- * file. Any color by day: for each day a "DD/MM/YYYY (א׳)" header, followed
- * by that day's lesson columns (red always comes this way). Green and yellow
- * may also come as plain lesson-number columns for the whole week, with no day.
+ * Reads one export (the first sheet, as rows of cells) into a typed file.
+ * Weekly: for each day a "DD/MM/YYYY (א׳)" header, followed by that day's
+ * lesson columns, so every mark has its day. Daily, or any file whose lesson
+ * columns have no date above them: the marks have no day yet (`undated`), and
+ * the upload preview asks the user which day they belong to.
  */
 export function parseWorkbook(rows: unknown[][]): ParsedFile {
   const title = text(rows[0]?.[0])
@@ -69,8 +71,16 @@ export function parseWorkbook(rows: unknown[][]): ParsedFile {
   if (!match) throw new ImportError(NOT_A_RAMZOR_FILE)
   const [, className, colorLabel, from, to] = match
   const color = COLOR_BY_LABEL[colorLabel]
-  const startsOn = toISO(from)
-  const endsOn = toISO(to)
+  let startsOn = toISO(from)
+  let endsOn = toISO(to)
+  // A daily export names one day (the same date twice). It belongs to the
+  // Sunday-to-Saturday week around that day, and that day is the suggestion.
+  let suggestedDay: string | null = null
+  if (startsOn === endsOn) {
+    suggestedDay = startsOn
+    startsOn = addDays(startsOn, -weekday(startsOn))
+    endsOn = addDays(startsOn, 6)
+  }
 
   const headerIndex = rows.findIndex((row) => {
     const cells = (row ?? []).map(text)
@@ -96,12 +106,12 @@ export function parseWorkbook(rows: unknown[][]): ParsedFile {
     }
     const lesson = lessonNumber(h)
     if (lesson === null) throw new ImportError(NOT_A_RAMZOR_FILE)
-    if (color === 'red' && !day) throw new ImportError(NOT_A_RAMZOR_FILE)
-    // Red always has a day. Green and yellow may come without dates (lesson
-    // numbers for the whole week); their marks then have no day.
+    // A lesson column with no date before it: the file doesn't say which day
+    // (a daily export, or one we can't place). Its marks get the day the user
+    // picks in the upload preview.
     columns.push({ index: i, lesson, day })
   }
-  if (columns.length === 0 && color === 'red' && !day) throw new ImportError(NOT_A_RAMZOR_FILE)
+  const undated = columns.some((c) => c.day === null)
 
   const students: ParsedStudent[] = []
   const marks: ParsedMark[] = []
@@ -120,5 +130,5 @@ export function parseWorkbook(rows: unknown[][]): ParsedFile {
   }
   if (students.length === 0) throw new ImportError('בקובץ הזה אין תלמידים')
 
-  return { className: className.trim(), color, startsOn, endsOn, students, marks }
+  return { className: className.trim(), color, startsOn, endsOn, students, marks, undated, suggestedDay }
 }

@@ -1,10 +1,12 @@
 import { useRef, useState, type DragEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Check, FileSpreadsheet, Minus, Upload } from 'lucide-react'
-import { combineFiles, type Combined } from '@/import/combine'
+import { combineFiles, withPickedDays, type Combined } from '@/import/combine'
 import { ImportError } from '@/import/parseWorkbook'
-import { COLOR_LABEL, COLORS } from '@/import/types'
-import { weekRange } from '@/lib/format'
+import { COLOR_LABEL, COLORS, type Color } from '@/import/types'
+import { addDays } from '@/lib/dates'
+import { DAY_NAMES, dayMonth, weekRange } from '@/lib/format'
+import { StatusShape } from '@/components/ui/StatusBadge'
 import { cn } from '@/lib/cn'
 import { Button } from '@/components/ui/Button'
 import { ErrorNote, Section } from '@/components/ui/Section'
@@ -16,6 +18,43 @@ type State = { kind: 'idle' } | { kind: 'reading' } | { kind: 'error'; message: 
 
 const message = (err: unknown) => (err instanceof ImportError ? err.message : 'משהו השתבש בקריאת הקבצים. נסו שוב.')
 
+/**
+ * A file without dates (a daily export, or one that doesn't say when): the
+ * teacher says which day of the week its marks are from.
+ */
+function DayPicker({ color, startsOn, value, onChange }: {
+  color: Color
+  startsOn: string
+  value: string
+  onChange: (day: string) => void
+}) {
+  const id = `day-${color}`
+  const days = Array.from({ length: 7 }, (_, i) => addDays(startsOn, i))
+  return (
+    <div className="flex flex-col gap-1.5 rounded-xl bg-yellow-tint/60 p-3">
+      <label htmlFor={id} className="flex items-center gap-1.5 font-medium">
+        <StatusShape status={color} size={16} />
+        בקובץ ה{COLOR_LABEL[color]} אין תאריכים. מאיזה יום הסימונים?
+      </label>
+      <select
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="min-h-12 w-full max-w-xs rounded-lg border border-line bg-surface px-3 text-ink focus:border-focus focus:ring-2 focus:ring-focus/25 focus:outline-none"
+      >
+        <option value="" disabled>
+          בחרו יום
+        </option>
+        {days.map((d, i) => (
+          <option key={d} value={d}>
+            יום {DAY_NAMES[i]} {dayMonth(d)}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+}
+
 export function UploadCard() {
   const cls = useClass()
   const weeks = useWeeks()
@@ -25,6 +64,8 @@ export function UploadCard() {
   const input = useRef<HTMLInputElement>(null)
   const [state, setState] = useState<State>({ kind: 'idle' })
   const [dragging, setDragging] = useState(false)
+  // The day the teacher picked for each file that had no dates.
+  const [days, setDays] = useState<Partial<Record<Color, string>>>({})
 
   async function take(files: File[]) {
     if (files.length === 0) return
@@ -41,7 +82,10 @@ export function UploadCard() {
           throw new ImportError(`${f.name}: ${message(err)}`)
         }
       }
-      setState({ kind: 'ready', combined: combineFiles(parsed, cls.name) })
+      const combined = combineFiles(parsed, cls.name)
+      // A daily file's title names its day: start from it, the teacher confirms or changes it.
+      setDays(Object.fromEntries(combined.week.undated.filter((u) => u.suggestedDay).map((u) => [u.color, u.suggestedDay!])))
+      setState({ kind: 'ready', combined })
     } catch (err) {
       setState({ kind: 'error', message: message(err) })
     }
@@ -55,6 +99,7 @@ export function UploadCard() {
 
   const week = state.kind === 'ready' ? state.combined.week : null
   const exists = week && weeks.data?.some((w) => w.starts_on === week.startsOn)
+  const allPicked = !week || week.undated.every(({ color }) => Boolean(days[color]))
 
   return (
     <Section id="upload" title="העלאת שבוע" description="בחרו את קובצי האקסל של השבוע, עד שלושה יחד: ירוק, צהוב ואדום.">
@@ -109,6 +154,15 @@ export function UploadCard() {
               {week.className} · <span className="num">{weekRange(week.startsOn, week.endsOn)}</span> · <span className="num">{week.students.length}</span> תלמידים
             </p>
             {state.combined.notes.map((n) => <p key={n} className="text-ink-2">{n}</p>)}
+            {week.undated.map(({ color }) => (
+              <DayPicker
+                key={color}
+                color={color}
+                startsOn={week.startsOn}
+                value={days[color] ?? ''}
+                onChange={(d) => setDays((prev) => ({ ...prev, [color]: d }))}
+              />
+            ))}
             {exists && (
               <p className="rounded-xl bg-yellow-tint px-3 py-2 text-yellow-text">השבוע כבר הועלה, השמירה תחליף את הצבעים שבחרתם</p>
             )}
@@ -116,9 +170,9 @@ export function UploadCard() {
             <div className="flex flex-wrap gap-3">
               <Button
                 size="lg"
-                disabled={save.isPending}
+                disabled={save.isPending || !allPicked}
                 onClick={() =>
-                  save.mutate(week, {
+                  save.mutate(withPickedDays(week, days), {
                     onSuccess: () => {
                       toast(`שבוע ${weekRange(week.startsOn, week.endsOn)} נשמר`)
                       setState({ kind: 'idle' })

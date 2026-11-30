@@ -1,4 +1,4 @@
-import { COLOR_LABEL, COLORS, type ParsedFile, type ParsedStudent, type ParsedWeek } from './types'
+import { COLOR_LABEL, COLORS, type Color, type ParsedFile, type ParsedStudent, type ParsedWeek } from './types'
 import { ImportError } from './parseWorkbook'
 import { addDays } from '@/lib/dates'
 
@@ -54,7 +54,41 @@ export function combineFiles(files: ParsedFile[], teacherClass: string): Combine
       colors,
       students: [...students.values()],
       marks: files.flatMap((f) => f.marks),
+      undated: COLORS.flatMap((c) =>
+        files.filter((f) => f.color === c && f.undated).map((f) => ({ color: c, suggestedDay: f.suggestedDay ?? onlyDatedDay(files) })),
+      ),
     },
     notes,
   }
 }
+
+/**
+ * Gives the marks of the undated colors the day the user picked, so every
+ * mark is saved with its day. Throws if a color still has no day.
+ */
+export function withPickedDays(week: ParsedWeek, days: Partial<Record<Color, string>>): ParsedWeek {
+  for (const { color } of week.undated) {
+    const day = days[color]
+    if (!day) throw new ImportError(`בחרו באיזה יום היו הסימונים ה${COLOR_ADJECTIVE[color]}`)
+    if (day < week.startsOn || day > week.endsOn) throw new ImportError('היום שנבחר לא נמצא בשבוע של הקבצים')
+  }
+  return {
+    ...week,
+    marks: week.marks.map((m) => (m.day === null && days[m.color] ? { ...m, day: days[m.color]! } : m)),
+    undated: [],
+  }
+}
+
+/**
+ * When every dated mark across the files is on one day, that day is the
+ * likely one for the undated files too (an export taken after a single day of
+ * lessons gives green and yellow without dates). Only a suggestion: the
+ * teacher confirms it in the preview.
+ */
+function onlyDatedDay(files: ParsedFile[]): string | null {
+  const days = new Set(files.flatMap((f) => f.marks.flatMap((m) => (m.day ? [m.day] : []))))
+  return days.size === 1 ? [...days][0] : null
+}
+
+/** "הסימונים האדומים" */
+const COLOR_ADJECTIVE: Record<Color, string> = { red: 'אדומים', yellow: 'צהובים', green: 'ירוקים' }
