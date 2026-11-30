@@ -1,5 +1,6 @@
 import { db, setSignedIn } from './store'
-import { importWeek, setDayColor, setMark } from './rpc'
+import { addClassTeacher, adminListUsers, importWeek, isAdmin, setDayColor, setMark } from './rpc'
+import { demoClient } from './client'
 import { DEMO_CLASS, createEmptyClass } from './seed'
 
 const args = (over: Record<string, unknown> = {}) => ({
@@ -142,3 +143,34 @@ describe('demo set_mark', () => {
     expect(() => mark({})).toThrow('not a teacher')
   })
 })
+
+describe('demo managers', () => {
+  beforeEach(() => setSignedIn(true))
+
+  it('the demo user is a manager and sees every user with their classes', () => {
+    expect(isAdmin()).toBe(true)
+    const users = adminListUsers()
+    expect(users.map((u) => u.username)).toEqual(expect.arrayContaining(['מורה', 'דנה']))
+    expect(users.every((u) => u.classes.some((c) => c.id === DEMO_CLASS))).toBe(true)
+  })
+
+  it('creates a user through the function, gives a new class by name, and refuses the same name twice', async () => {
+    const invoke = (body: Record<string, unknown>) => demoClient.functions.invoke('admin-users', { body })
+    expect((await invoke({ action: 'create', username: 'רון', password: 'Aa123456', className: 'ט3' })).error).toBeNull()
+    const ron = adminListUsers().find((u) => u.username === 'רון')!
+    expect(ron.classes.map((c) => c.name)).toEqual(['ט3'])
+    expect(db.class_settings.some((s) => s.class_id === ron.classes[0].id)).toBe(true)
+
+    const again = await invoke({ action: 'create', username: 'רון', password: 'Aa123456', className: 'ט3' })
+    expect(await (again.error as unknown as { context: Response }).context.json()).toEqual({ error: 'כבר יש משתמש בשם הזה.' })
+    const short = await invoke({ action: 'create', username: 'גל', password: '123', className: 'ט3' })
+    expect(short.error).not.toBeNull()
+
+    // The same class name links to the same class.
+    expect(addClassTeacher(ron.user_id, ' ' + DEMO_CLASS_NAME() + ' ')).toBe(DEMO_CLASS)
+    expect((await invoke({ action: 'delete', userId: ron.user_id })).error).toBeNull()
+    expect(db.class_teachers.some((t) => t.user_id === ron.user_id)).toBe(false)
+  })
+})
+
+const DEMO_CLASS_NAME = () => db.classes.find((c) => c.id === DEMO_CLASS)!.name

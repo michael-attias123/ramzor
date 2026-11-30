@@ -31,7 +31,8 @@ enabled = false
 enabled = false
 
 [edge_runtime]
-enabled = false
+# Serves supabase/functions (admin-users) on the local stack.
+enabled = true
 
 [analytics]
 enabled = false
@@ -51,3 +52,7 @@ enable_signup = false
 enable_confirmations = false
 double_confirm_changes = false
 secure_password_change = false
+
+# The function checks the caller's token itself (see its header).
+[functions.admin-users]
+verify_jwt = false

@@ -1,7 +1,7 @@
 // In-memory tables for the demo build, saved to localStorage so changes
 // survive a reload. Storage can be unavailable (private mode, previews), in
 // which case the demo still works for the session.
-import { createEmptyClass, createSeed, DEMO_CLASS, DEMO_TEACHER } from './seed'
+import { createEmptyClass, createSeed, demoUsers, DEMO_CLASS, DEMO_TEACHER } from './seed'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Row = Record<string, any>
@@ -34,6 +34,7 @@ function load(): Db {
       const db = JSON.parse(saved) as Db
       // Saved before a table or a settings column existed: add them, as a migration would.
       db.day_colors ??= []
+      if (!db.users) Object.assign(db, demoUsers())
       for (const s of db.class_settings ?? []) {
         s.day_red_min_red ??= 2
         s.day_yellow_min_red ??= 1
@@ -97,6 +98,7 @@ export function uuid(): string {
 /** Columns that are part of each table's primary key (for upsert). */
 export const PRIMARY_KEYS: Record<string, string[]> = {
   class_teachers: ['class_id', 'user_id'],
+  app_admins: ['user_id'],
   week_students: ['week_id', 'student_id'],
   day_colors: ['student_id', 'day'],
   class_settings: ['class_id'],

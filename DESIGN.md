@@ -350,7 +350,7 @@ Three equal cards, one per status, that are also the list's filter. Each is tint
 - **Error:** red-lamp border and the hint replaced by a one-sentence error in `red-text`.
 
 ### Navigation
-- **App bar:** white with a hairline bottom border; the traffic-light mark, the wordmark "רמזור" (title type), a hairline divider and the class name in slate.
+- **App bar:** white with a hairline bottom border; the traffic-light mark, the wordmark "רמזור" (title type), a hairline divider and the class name in slate. With more than one class, the name is a select (hairline border, chevron at its end). A manager gets "משתמשים" at the bar's far end, icon only on a phone, blue tint when open.
 - **Tabs:** four tabs (הכיתה, סימון, דוח יומי, ניהול כיתה), 48px tall, 12px side padding on a phone and 16px from sm up, weight 500. Inactive tabs are slate and gain a sunken-gray fill on hover. The active tab is blue with a 3px blue underline sitting on the bar's bottom border, in the manner of Google Classroom. A student's page counts as part of הכיתה.
 - **Week switcher:** the page title with two 44px round arrow buttons (white, hairline border) at its end; an unavailable direction fades to 35%. On a phone the title steps down to 1.375rem so it stays on one line.
 - **View switch:** "שבועי / יומי" as a two-part segmented control on a sunken-gray track; the chosen part is a white chip with a soft shadow. Full width on a phone, 256px from sm up.
@@ -370,6 +370,9 @@ A table card: the student column is sticky at the start edge, the lessons scroll
 
 ### Student Statistics
 Range presets (2×2 on a phone, one row from sm up) and the color choice sit above everything they scope. The share is the one hero figure (3rem, semibold), with the counts and the other two colors' shares in caption text beside their shapes. The line chart is one series: a 2px line in the chosen color (yellow uses its own amber line token so the line keeps 3:1 on white), a 10% wash under it, hairline grid at 0, 50 and 100%, the newest value labelled at its end dot. Time runs right to left like the week strip. A period with no marked lesson breaks the line. Hover or arrow keys move a crosshair with a tooltip (value first, then the period and counts); a "הצגה כטבלה" disclosure holds the same numbers.
+
+### Users (managers)
+Three sections: a new-user form (three fields in a row from sm up), "מי משתמש בכל כיתה" (one line per class: name, then its users), and the user list. Each user: name, a "הרשאת ניהול" pill for managers, the last sign-in in slate; their classes as round chips with a 36px remove button; then "הוספת כיתה" and "סיסמה חדשה" (two columns on a phone), each opening a small inline form, and a two-tap "מחיקת המשתמש". Class fields suggest existing classes and accept a new name.
 
 ### Toast
 A dark housing-colored chip at the bottom center, 12px radius, white text with a green check, announced politely to screen readers. It slides up 8px and fades in over 260ms (`cubic-bezier(0.16, 1, 0.3, 1)`) only when the user has not asked for reduced motion, and leaves after 4 seconds.

@@ -8,7 +8,9 @@ web
 
 ## Users
 
-Homeroom teachers (מחנכות ומחנכים) in an Israeli school, with low confidence in technology. They check ramzor on a phone in the few minutes between lessons, often standing in a corridor or the staff room, and on a laptop at home in the evening when they upload the week's files. One teacher, one class of about 40 students.
+Homeroom teachers (מחנכות ומחנכים) in an Israeli school, with low confidence in technology. They check ramzor on a phone in the few minutes between lessons, often standing in a corridor or the staff room, and on a laptop at home in the evening when they upload the week's files. Usually one teacher, one class of about 40 students; a class can have more than one user (a co-teacher, a coordinator), and a user can have more than one class.
+
+A manager (מנהל/ת, e.g. the coordinator who set the school up) creates the users and decides who can use which class.
 
 Their job: **"who needs my attention this week"**, then "what exactly happened with this student", so they can talk to the student or the parents.
 
@@ -31,7 +33,8 @@ The status is the teacher's own rule, not the system's: thresholds the teacher s
 
 ## Capabilities and Constraints
 
-- Screens: login, class view (the week at a glance), student view (week detail and history), marking (one lesson for the whole class), day report (the whole class on one day, downloadable as PDF and Word), class management (upload, weeks, thresholds, roster, account).
+- Screens: login, class view (the week at a glance), student view (week detail and history), marking (one lesson for the whole class), day report (the whole class on one day, downloadable as PDF and Word), class management (upload, weeks, thresholds, roster, account), and for managers only, users.
+- Users and classes: no open sign-up. A manager creates a user (username, password, class) on the users screen, gives and takes away classes, sets a new password and deletes users; the screen also lists who uses each class. Every user of a class sees and edits the same data. Someone with more than one class picks it in the app bar; the choice is remembered on the device.
 - Weekly or daily: the class and student views switch between the week and one chosen day. The daily class view lists each student's marks that day by lesson; the daily student view lists the day's lessons, each markable. The choice is remembered on the device.
 - Marks come from the uploaded files or from the app. In the app a teacher gives a student one color per lesson (or clears it), either from the marking tab (pick day and lesson, then each student) or from a student's daily view. Each tap is saved at once. Marking a day in a week that was never uploaded creates that week with the latest class list; marking needs a class list, so the first week still comes from the files.
 - Status rule: red when red marks ≥ `red_min_red` (default 3); otherwise yellow when red ≥ `yellow_min_red` (1) or yellow ≥ `yellow_min_yellow` (2); otherwise green. Per week.
