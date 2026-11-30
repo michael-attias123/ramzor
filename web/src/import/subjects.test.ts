@@ -2,8 +2,9 @@
 import readXlsxFile from 'read-excel-file/node'
 import { NOT_A_RAMZOR_FILE, parseWorkbook } from './parseWorkbook'
 import { combineFiles, withPickedDays } from './combine'
-import { defaultPlan, lessonsIn, placePlan, planProblem, subjectTitle, withSummaryDay } from './subjects'
+import { defaultPlan, lessonsIn, placePlan, planProblem, planWarnings, subjectTitle, withSummaryDay } from './subjects'
 import { todayISO } from '@/lib/dates'
+import type { SubjectCounts } from './types'
 
 const fixture = async (name: string) => {
   const sheets = await readXlsxFile(
@@ -80,17 +81,55 @@ describe('placing subjects on lessons', () => {
     // Maths first, then a free period, then the rest.
     const reordered = [{ ...plan[3], start: 1 }, { ...plan[0], start: 4 }, plan[1], plan[2]]
     expect(placePlan(reordered).map((p) => p.lessons)).toEqual([[1, 2], [4, 5], [6], [7]])
-    expect(planProblem(reordered, week.dateless!.subjects)).toBeNull()
+    expect(planProblem(reordered)).toBeNull()
   })
 
   it('says what is wrong with a plan', async () => {
     const { week } = combineFiles(await summary(), 'ח1')
     const subjects = week.dateless!.subjects
     const plan = defaultPlan(subjects)
-    expect(planProblem([{ ...plan[0], lessons: 1 }, ...plan.slice(1)], subjects)).toMatch(/אנגלית.*לפחות 2/)
-    expect(planProblem([plan[0], { ...plan[1], start: 2 }, ...plan.slice(2)], subjects)).toMatch(/באותו|שניהם בשיעור 2/)
-    expect(planProblem([{ ...plan[0], start: 12 }, ...plan.slice(1)], subjects)).toMatch(/עוברים את שיעור 12/)
-    expect(() => withSummaryDay(week, '2026-12-02', [{ ...plan[0], lessons: 1 }, ...plan.slice(1)])).toThrow()
+    expect(planProblem([plan[0], { ...plan[1], start: 2 }, ...plan.slice(2)])).toMatch(/שניהם בשיעור 2/)
+    expect(planProblem([{ ...plan[0], start: 12 }, ...plan.slice(1)])).toMatch(/עוברים את שיעור 12/)
+    expect(planWarnings(plan, subjects)).toEqual([])
+  })
+
+  it('fewer lessons than marks, or none, deletes the extra marks (greens first)', async () => {
+    const { week } = combineFiles(await summary(), 'ח1')
+    const subjects = week.dateless!.subjects
+    const plan = defaultPlan(subjects)
+    const fewer = [{ ...plan[0], lessons: 1 }, ...plan.slice(1)]
+    expect(planProblem(fewer)).toBeNull()
+    expect(planWarnings(fewer, subjects)[0]).toMatch(/באנגלית.*יימחקו/)
+    const done = withSummaryDay(week, '2026-12-02', fewer)
+    const of = (name: string) => done.marks.filter((m) => m.fullName === name).map((m) => `${m.lesson}:${m.color}`).sort()
+    // English is lesson 1 only: Yoav's red stays, his green goes; sport moves to lesson 2.
+    expect(of('בן דוד יואב')).toEqual(['1:red', '2:green', '3:green', '4:yellow', '5:red'])
+    const deleted = [plan[0], { ...plan[1], lessons: 0 }, ...plan.slice(2)]
+    expect(planWarnings(deleted, subjects)[0]).toMatch(/ספורט לא יישמר/)
+    expect(placePlan(deleted).map((p) => p.lessons)).toEqual([[1, 2], [], [3], [4, 5]])
+  })
+
+  it('a subject in parallel to another takes its lessons, and each student counts where they were marked', () => {
+    const subjects: SubjectCounts[] = [
+      { name: 'אנגלית - א', counts: { 'name:דנה': { green: 1 }, 'name:רון': { green: 1 } } },
+      { name: 'לשון - ב', counts: { 'name:טל': { red: 1 } } },
+      { name: 'מתמטיקה - ג', counts: { 'name:דנה': { green: 1 }, 'name:רון': { green: 1 }, 'name:טל': { green: 1 } } },
+    ]
+    const plan = [...defaultPlan(subjects)]
+    plan[1] = { ...plan[1], parallelWith: plan[0].name }
+    expect(placePlan(plan).map((p) => p.lessons)).toEqual([[1], [1], [2]])
+    expect(planProblem(plan)).toBeNull()
+    expect(planProblem(defaultPlan(subjects).map((p, i) => (i === 1 ? { ...p, start: 1 } : p)))).toMatch(/במקביל/)
+    const week = {
+      className: 'ח1', startsOn: '2026-11-29', endsOn: '2026-12-05', colors: ['green', 'red'] as ('green' | 'red')[],
+      students: ['דנה', 'רון', 'טל'].map((n) => ({ nationalId: null, fullName: n })), marks: [], undated: [],
+      dateless: { suggestedDay: '2026-12-01', subjects },
+    }
+    const done = withSummaryDay(week, '2026-12-01', plan)
+    // Tal was in the other group of lesson 1: present (red), not absent.
+    expect(done.marks.map((m) => `${m.fullName}:${m.lesson}:${m.color}`).sort()).toEqual([
+      'דנה:1:green', 'דנה:2:green', 'טל:1:red', 'טל:2:green', 'רון:1:green', 'רון:2:green',
+    ])
   })
 
   it('refuses a weekly file and a ריכוז file together', async () => {
