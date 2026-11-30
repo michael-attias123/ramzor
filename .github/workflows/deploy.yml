@@ -1,0 +1,108 @@
+name: deploy
+
+# Every merge to main goes live, in order:
+#   1. the database tests, then the migrations (supabase db push);
+#   2. the Edge Functions (supabase functions deploy);
+#   3. the site: a Cloudflare Pages build of main, started by a deploy hook.
+# Secrets, in the "production" environment (docs/deploy.md):
+#   SUPABASE_DB_URL         the database connection string (migrations)
+#   SUPABASE_ACCESS_TOKEN   a Supabase access token (functions)
+#   CLOUDFLARE_DEPLOY_HOOK  the Pages deploy hook URL for main (site)
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  # Not a secret: it is in the site's Supabase URL.
+  SUPABASE_PROJECT_REF: frqignafqmrecwjsfzbh
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+      - run: ./scripts/db-test.sh
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+
+  migrate:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+    steps:
+      - name: Stop until Supabase is connected
+        if: env.SUPABASE_DB_URL == ''
+        run: |
+          echo "::error::Add the SUPABASE_DB_URL secret (docs/deploy.md, step 3) to apply migrations."
+          exit 1
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          # A fixed version: "latest" asks the GitHub API, which rate-limits shared runners.
+          version: 2.121.0
+      - name: Apply the migrations
+        run: supabase db push --db-url "$SUPABASE_DB_URL" --include-all --yes
+
+  functions:
+    needs: migrate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+    steps:
+      - name: Skip without a token
+        if: env.SUPABASE_ACCESS_TOKEN == ''
+        run: echo "::warning::No SUPABASE_ACCESS_TOKEN secret (docs/deploy.md, step 7); the Edge Functions were not deployed."
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        if: env.SUPABASE_ACCESS_TOKEN != ''
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        if: env.SUPABASE_ACCESS_TOKEN != ''
+        with:
+          version: 2.121.0
+      - name: Deploy the Edge Functions
+        if: env.SUPABASE_ACCESS_TOKEN != ''
+        run: supabase functions deploy --project-ref "$SUPABASE_PROJECT_REF" --use-api
+
+  site:
+    # After the database and functions, so the new site never calls what isn't there yet.
+    needs: functions
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production
+    env:
+      CLOUDFLARE_DEPLOY_HOOK: ${{ secrets.CLOUDFLARE_DEPLOY_HOOK }}
+    steps:
+      - name: Stop without the deploy hook
+        if: env.CLOUDFLARE_DEPLOY_HOOK == ''
+        run: |
+          echo "::error::Add the CLOUDFLARE_DEPLOY_HOOK secret (docs/deploy.md, step 5) to deploy the site."
+          exit 1
+      - name: Build main on Cloudflare Pages
+        run: curl --fail --silent --show-error -X POST "$CLOUDFLARE_DEPLOY_HOOK" > /dev/null
