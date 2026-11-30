@@ -7,7 +7,11 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PSQL=(psql -v ON_ERROR_STOP=1 -q -X)
 
 if [[ -z "${DATABASE_URL:-}" ]]; then
-  PG_BIN="${PG_BIN:-$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)}"
+  if [[ -z "${PG_BIN:-}" ]]; then
+    # The newest installed Postgres.
+    candidates=(/usr/lib/postgresql/*/bin)
+    PG_BIN="$(printf '%s\n' "${candidates[@]}" | sort -V | tail -1)"
+  fi
   DATA_DIR="$(mktemp -d)"
   PORT="${PGPORT:-54329}"
   # pg_ctl refuses to run as root, so as root every pg_ctl call (the stop in the
