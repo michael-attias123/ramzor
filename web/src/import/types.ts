@@ -4,13 +4,21 @@ export const COLORS: Color[] = ['green', 'yellow', 'red']
 export const COLOR_LABEL: Record<Color, string> = { green: 'ירוק', yellow: 'צהוב', red: 'אדום' }
 
 export interface ParsedStudent {
-  /** 9 digits, used only to match a student across weeks. Never shown. */
-  nationalId: string
+  /**
+   * 9 digits, used only to match a student across weeks. Never shown. Null
+   * for a file without ID numbers ("ריכוז התנהגות"): the name matches then.
+   */
+  nationalId: string | null
   fullName: string
 }
 
+/** How a file's rows refer to a student: the ID, or the name when there is none. */
+export const studentKey = (s: { nationalId: string | null; fullName?: string }) => s.nationalId ?? `name:${s.fullName ?? ''}`
+
 export interface ParsedMark {
-  nationalId: string
+  nationalId: string | null
+  /** Set when there is no ID, to match by name. */
+  fullName?: string
   color: Color
   /** ISO date, red marks only. */
   day: string | null
@@ -33,6 +41,20 @@ export interface ParsedFile {
   undated: boolean
   /** The day the title names when it covers a single day (DD/MM/YYYY - same date), else null. */
   suggestedDay: string | null
+  /**
+   * A "ריכוז התנהגות" export: no dates and no lesson numbers, only a count
+   * per subject. Its marks are made once the teacher picks the day and which
+   * lessons each subject was (lib: import/subjects.ts).
+   */
+  dateless?: boolean
+  /** The subject columns, in order (the one next to the names first), with each student's count. */
+  subjects?: { name: string; counts: Record<string, number> }[]
+}
+
+/** One subject of a dateless upload: each student's count per color. */
+export interface SubjectCounts {
+  name: string
+  counts: Record<string, Partial<Record<Color, number>>>
 }
 
 /** The three (or fewer) files of one week, combined and checked. */
@@ -45,4 +67,8 @@ export interface ParsedWeek {
   marks: ParsedMark[]
   /** Colors whose file had no dates: the user picks the day before saving. */
   undated: { color: Color; suggestedDay: string | null }[]
+  /** Dateless files ("ריכוז התנהגות"): the teacher picks the day and the lessons before saving. */
+  dateless?: { suggestedDay: string; subjects: SubjectCounts[] }
+  /** Days this upload covers even if they have no marks (a picked day): their old file marks go. */
+  coverDays?: string[]
 }

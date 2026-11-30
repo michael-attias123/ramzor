@@ -24,13 +24,44 @@ describe('demo import_week', () => {
     expect(() => importWeek(args())).toThrow('not a teacher')
   })
 
-  it('imports, then replaces only the uploaded colors', () => {
+  it('imports, then replaces only the uploaded colors on the days the upload covers', () => {
     const weekId = importWeek(args())
     const mine = () => db.marks.filter((m) => m.week_id === weekId)
     expect(mine()).toHaveLength(2)
+    // Another day: Sunday's red stays (uploads come in every evening).
     importWeek(args({ p_colors: ['red'], p_marks: [{ national_id: '204518732', color: 'red', day: '2026-12-01', lesson: 4 }] }))
-    expect(mine().map((m) => `${m.color}:${m.lesson}`).sort()).toEqual(['green:1', 'red:4'])
+    expect(mine().map((m) => `${m.color}:${m.lesson}`).sort()).toEqual(['green:1', 'red:2', 'red:4'])
+    // Sunday again: Sunday's red is replaced.
+    importWeek(args({ p_colors: ['red'], p_marks: [{ national_id: '204518732', color: 'red', day: '2026-11-29', lesson: 6 }] }))
+    expect(mine().map((m) => `${m.color}:${m.day}:${m.lesson}`).sort()).toEqual(['green:null:1', 'red:2026-11-29:6', 'red:2026-12-01:4'])
+    // A picked day with no marks is cleared.
+    importWeek(args({ p_colors: ['red'], p_marks: [], p_days: ['2026-12-01'] }))
+    expect(mine().map((m) => `${m.color}:${m.day}:${m.lesson}`).sort()).toEqual(['green:null:1', 'red:2026-11-29:6'])
     expect(db.weeks.filter((w) => w.starts_on === '2026-11-29')).toHaveLength(1)
+  })
+
+  it('matches students without an ID by name, and gives them the ID when a file has it', () => {
+    const named = { national_id: null, full_name: 'שם בלי זהות' }
+    const weekId = importWeek(args({
+      p_colors: ['green'],
+      p_students: [named],
+      p_marks: [{ national_id: null, full_name: 'שם בלי זהות', color: 'green', day: '2026-11-30', lesson: 1 }],
+    }))
+    importWeek(args({
+      p_colors: ['green'],
+      p_students: [named],
+      p_marks: [{ national_id: null, full_name: 'שם בלי זהות', color: 'green', day: '2026-12-01', lesson: 1 }],
+    }))
+    const rows = () => db.students.filter((s) => s.full_name === 'שם בלי זהות')
+    expect(rows()).toHaveLength(1)
+    importWeek(args({
+      p_colors: ['red'],
+      p_students: [{ national_id: '999999998', full_name: 'שם בלי זהות' }],
+      p_marks: [{ national_id: '999999998', color: 'red', day: '2026-12-02', lesson: 3 }],
+    }))
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0].national_id).toBe('999999998')
+    expect(db.marks.filter((m) => m.week_id === weekId && m.student_id === rows()[0].id)).toHaveLength(3)
   })
 
   it('validates the week and the marks like the SQL', () => {
@@ -73,7 +104,8 @@ describe('demo import_week', () => {
         ],
       }),
     )
-    const green = db.marks.filter((m) => m.week_id === weekId && m.color === 'green')
+    const yoav = db.students.find((s) => s.national_id === '204518732' && s.class_id === DEMO_CLASS)!
+    const green = db.marks.filter((m) => m.week_id === weekId && m.color === 'green' && m.student_id === yoav.id)
     expect(green.map((m) => `${m.day}:${m.lesson}`).sort()).toEqual(['2026-11-30:3', 'null:4'])
   })
 })

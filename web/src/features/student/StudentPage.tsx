@@ -13,12 +13,16 @@ import { DayTabs } from '@/features/marks/DayTabs'
 import { ViewToggle } from '@/features/marks/ViewToggle'
 import { DayLessons } from './DayLessons'
 import { StudentStats } from './StudentStats'
+import { ShareDayButton } from '@/features/share/ShareDayButton'
+import { dayCard } from '@/lib/dayCard'
+import { useClass } from '@/app/ClassContext'
 import type { MarkRow } from '@/features/class/api'
 import { WeekGrid } from './WeekGrid'
 import { WeekStrip } from './WeekStrip'
 
 export function StudentPage() {
   const { studentId = '' } = useParams()
+  const cls = useClass()
   const { list, week, select, weeks } = useSelectedWeek()
   const students = useStudents()
   const history = useStudentHistory(studentId)
@@ -90,6 +94,20 @@ export function StudentPage() {
         >
           <div className="flex flex-col gap-4">
             <DayTabs startsOn={week.starts_on} value={day} onChange={setDay} marked={new Set(thisWeek.flatMap((m) => (m.day ? [m.day] : [])))} />
+            {inWeek && day <= todayISO() && (
+              <ShareDayButton
+                className="self-start"
+                card={dayCard({
+                  className: cls.name,
+                  name: student.full_name,
+                  day,
+                  marks: thisWeek.filter((m) => m.day === day),
+                  absent: absentOn(day),
+                  held: missed.held(day),
+                  dayColor: colorOf(student.id, day),
+                })}
+              />
+            )}
             <DayLessons weekId={week.id} studentId={student.id} studentName={student.full_name} day={day} marks={thisWeek} canMark={day <= todayISO()} absent={absentOn(day)} />
           </div>
         </Section>

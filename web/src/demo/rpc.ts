@@ -13,11 +13,12 @@ class PgError extends Error {
 }
 
 interface StudentIn {
-  national_id: string
+  national_id: string | null
   full_name: string
 }
 interface MarkIn {
-  national_id: string
+  national_id: string | null
+  full_name?: string
   color: string
   day: string | null
   lesson: number
@@ -30,6 +31,7 @@ export function importWeek(args: Record<string, unknown>): string {
   const colors = (args.p_colors ?? []) as string[]
   const students = args.p_students as StudentIn[]
   const marks = args.p_marks as MarkIn[]
+  const extraDays = (args.p_days ?? []) as string[]
 
   if (!isClassTeacher(classId)) throw new PgError('not a teacher of this class', '42501')
   if (addDays(startsOn, 6) !== endsOn) throw new PgError('a week runs seven days', '22023')
@@ -37,7 +39,11 @@ export function importWeek(args: Record<string, unknown>): string {
   if (!Array.isArray(students) || !students.length || !Array.isArray(marks)) {
     throw new PgError('students and marks must be arrays', '22023')
   }
-  const ids = new Set(students.map((s) => s.national_id))
+  if (students.some((s) => !s.full_name?.trim())) throw new PgError('a student has no name', '22023')
+  if (extraDays.some((d) => d < startsOn || d > endsOn)) throw new PgError('a day is outside the week', '22023')
+  // A row names its student by ID, or by name when the file has no IDs.
+  const keyOf = (r: { national_id: string | null; full_name?: string }) => r.national_id ?? `name:${(r.full_name ?? '').trim()}`
+  const keys = new Set(students.map(keyOf))
   for (const m of marks) {
     const bad =
       !colors.includes(m.color) ||
@@ -46,19 +52,29 @@ export function importWeek(args: Record<string, unknown>): string {
       m.lesson > 12 ||
       (m.color === 'red' && m.day == null) ||
       (m.day != null && (m.day < startsOn || m.day > endsOn)) ||
-      !ids.has(m.national_id)
+      !keys.has(keyOf(m))
     if (bad) throw new PgError('a mark is outside the week, of another color, or of an unknown student', '22023')
   }
 
+  const inClass = db.students.filter((r) => r.class_id === classId)
+  const byName = (name: string) =>
+    inClass.filter((r) => r.full_name.trim() === name.trim()).sort((a, b) => Number(a.national_id === null) - Number(b.national_id === null))[0]
   const studentId = new Map<string, string>()
   for (const s of students) {
-    let row = db.students.find((r) => r.class_id === classId && r.national_id === s.national_id)
-    if (row) row.full_name = s.full_name.trim()
-    else {
-      row = { id: uuid(), class_id: classId, national_id: s.national_id, full_name: s.full_name.trim(), created_at: new Date().toISOString() }
-      db.students.push(row)
+    let row = s.national_id ? inClass.find((r) => r.national_id === s.national_id) : byName(s.full_name)
+    // A student first known by name only gets their ID when a file has it.
+    if (!row && s.national_id) {
+      row = inClass.find((r) => r.national_id === null && r.full_name.trim() === s.full_name.trim())
+      if (row) row.national_id = s.national_id
     }
-    studentId.set(s.national_id, row.id)
+    if (row) {
+      if (s.national_id) row.full_name = s.full_name.trim()
+    } else {
+      row = { id: uuid(), class_id: classId, national_id: s.national_id ?? null, full_name: s.full_name.trim(), created_at: new Date().toISOString() }
+      db.students.push(row)
+      inClass.push(row)
+    }
+    studentId.set(keyOf(s), row.id)
   }
 
   let week = db.weeks.find((w) => w.class_id === classId && w.starts_on === startsOn)
@@ -75,15 +91,21 @@ export function importWeek(args: Record<string, unknown>): string {
     }
   }
 
-  // Only the file marks of the uploaded colors are replaced; a lesson the
-  // teacher marked in the app keeps the app's mark.
-  db.marks = db.marks.filter((m) => !(m.week_id === weekId && colors.includes(m.color) && m.source !== 'app'))
+  // Only the days this upload covers are replaced (its marks' days and the
+  // picked ones), only for its colors and only file marks: earlier days stay,
+  // and a lesson the teacher marked in the app keeps the app's mark.
+  const days = new Set([...extraDays, ...marks.flatMap((m) => (m.day ? [m.day] : []))])
+  const undated = marks.some((m) => m.day == null)
+  db.marks = db.marks.filter(
+    (m) =>
+      !(m.week_id === weekId && colors.includes(m.color) && m.source !== 'app' && (days.has(m.day) || (m.day == null && undated))),
+  )
   const appSlots = new Set(
     db.marks.filter((m) => m.week_id === weekId && m.source === 'app').map((m) => `${m.student_id}|${m.day}|${m.lesson}`),
   )
   const seen = new Set<string>()
   for (const m of marks) {
-    const sid = studentId.get(m.national_id)!
+    const sid = studentId.get(keyOf(m))!
     const key = `${sid}|${m.color}|${m.day}|${m.lesson}`
     if (seen.has(key) || appSlots.has(`${sid}|${m.day ?? null}|${m.lesson}`)) continue
     seen.add(key)

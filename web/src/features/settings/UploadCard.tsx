@@ -2,10 +2,12 @@ import { useRef, useState, type DragEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Check, FileSpreadsheet, Minus, Upload } from 'lucide-react'
 import { combineFiles, withPickedDays, type Combined } from '@/import/combine'
+import { defaultPlan, withSummaryDay, type PlanItem } from '@/import/subjects'
+import { LessonPlan, rememberPlan, rememberedPlan } from './LessonPlan'
 import { ImportError } from '@/import/parseWorkbook'
 import { COLOR_LABEL, COLORS, type Color } from '@/import/types'
-import { addDays } from '@/lib/dates'
-import { DAY_NAMES, dayMonth, weekRange } from '@/lib/format'
+import { addDays, todayISO, weekday, weekStart } from '@/lib/dates'
+import { DAY_NAMES, dayMonth, dayName, weekRange } from '@/lib/format'
 import { StatusShape } from '@/components/ui/StatusBadge'
 import { cn } from '@/lib/cn'
 import { Button } from '@/components/ui/Button'
@@ -66,6 +68,10 @@ export function UploadCard() {
   const [dragging, setDragging] = useState(false)
   // The day the teacher picked for each file that had no dates.
   const [days, setDays] = useState<Partial<Record<Color, string>>>({})
+  // A "ריכוז התנהגות" upload: its day, and which lessons each subject was.
+  const [summaryDay, setSummaryDay] = useState('')
+  const [plan, setPlan] = useState<PlanItem[]>([])
+  const [saveProblem, setSaveProblem] = useState<string | null>(null)
 
   async function take(files: File[]) {
     if (files.length === 0) return
@@ -85,6 +91,12 @@ export function UploadCard() {
       const combined = combineFiles(parsed, cls.name)
       // A daily file's title names its day: start from it, the teacher confirms or changes it.
       setDays(Object.fromEntries(combined.week.undated.filter((u) => u.suggestedDay).map((u) => [u.color, u.suggestedDay!])))
+      if (combined.week.dateless) {
+        const day = combined.week.dateless.suggestedDay
+        setSummaryDay(day)
+        setPlan(rememberedPlan(weekday(day), defaultPlan(combined.week.dateless.subjects)))
+      }
+      setSaveProblem(null)
       setState({ kind: 'ready', combined })
     } catch (err) {
       setState({ kind: 'error', message: message(err) })
@@ -98,11 +110,26 @@ export function UploadCard() {
   }
 
   const week = state.kind === 'ready' ? state.combined.week : null
-  const exists = week && weeks.data?.some((w) => w.starts_on === week.startsOn)
-  const allPicked = !week || week.undated.every(({ color }) => Boolean(days[color]))
+  const dateless = week?.dateless
+  // A ריכוז file belongs to the week of the day the teacher picks.
+  const startsOn = dateless && summaryDay ? weekStart(summaryDay) : week?.startsOn
+  const exists = week && weeks.data?.some((w) => w.starts_on === startsOn)
+  const allPicked = !week || (week.undated.every(({ color }) => Boolean(days[color])) && (!dateless || Boolean(summaryDay)))
+
+  /** The upload as it will be saved: picked days, and for a ריכוז file its marks. Throws a sentence when something is missing. */
+  function finished() {
+    if (!week) throw new ImportError('לא נבחרו קבצים')
+    if (!dateless) return withPickedDays(week, days)
+    if (!summaryDay) throw new ImportError('בחרו מאיזה יום הקבצים')
+    return withSummaryDay(week, summaryDay, plan)
+  }
 
   return (
-    <Section id="upload" title="העלאת שבוע" description="בחרו את קובצי האקסל של השבוע, עד שלושה יחד: ירוק, צהוב ואדום.">
+    <Section
+      id="upload"
+      title="העלאת קבצים"
+      description="בחרו את קובצי האקסל, עד שלושה יחד: ירוק, צהוב ואדום. אפשר להעלות כל ערב: כל העלאה מחליפה רק את הימים שבקבצים."
+    >
       <div
         onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
         onDragLeave={() => setDragging(false)}
@@ -151,7 +178,8 @@ export function UploadCard() {
               })}
             </ul>
             <p className="text-lg">
-              {week.className} · <span className="num">{weekRange(week.startsOn, week.endsOn)}</span> · <span className="num">{week.students.length}</span> תלמידים
+              {week.className} · {dateless ? 'יום אחד' : <span className="num">{weekRange(week.startsOn, week.endsOn)}</span>} ·{' '}
+              <span className="num">{week.students.length}</span> תלמידים
             </p>
             {state.combined.notes.map((n) => <p key={n} className="text-ink-2">{n}</p>)}
             {week.undated.map(({ color }) => (
@@ -163,23 +191,66 @@ export function UploadCard() {
                 onChange={(d) => setDays((prev) => ({ ...prev, [color]: d }))}
               />
             ))}
-            {exists && (
-              <p className="rounded-xl bg-yellow-tint px-3 py-2 text-yellow-text">השבוע כבר הועלה, השמירה תחליף את הצבעים שבחרתם</p>
+            {dateless && (
+              <>
+                <div className="flex flex-col gap-1.5 rounded-xl bg-yellow-tint/60 p-3">
+                  <label htmlFor="summary-day" className="font-medium">בקבצים אין תאריך. מאיזה יום הם?</label>
+                  <input
+                    id="summary-day"
+                    type="date"
+                    value={summaryDay}
+                    max={todayISO()}
+                    onChange={(e) => {
+                      const day = e.target.value
+                      setSummaryDay(day)
+                      if (day) setPlan((p) => rememberedPlan(weekday(day), p))
+                    }}
+                    className="num min-h-12 w-full max-w-xs rounded-lg border border-line bg-surface px-3 text-ink focus:border-focus focus:ring-2 focus:ring-focus/25 focus:outline-none"
+                  />
+                  {summaryDay && (
+                    <p className="text-[0.95rem] text-ink-2">
+                      יום {dayName(summaryDay)}, <span className="num">{dayMonth(summaryDay)}</span>
+                    </p>
+                  )}
+                </div>
+                <LessonPlan subjects={dateless.subjects} plan={plan} onChange={setPlan} />
+              </>
             )}
+            {exists && (
+              <p className="rounded-xl bg-yellow-tint px-3 py-2 text-yellow-text">
+                השבוע כבר הועלה. השמירה תחליף רק את הימים שבקבצים, בצבעים שבחרתם. שאר הימים יישארו כמו שהם.
+              </p>
+            )}
+            {saveProblem && <ErrorNote>{saveProblem}</ErrorNote>}
             {save.error && <ErrorNote>השמירה לא הצליחה. בדקו את החיבור ונסו שוב.</ErrorNote>}
             <div className="flex flex-wrap gap-3">
               <Button
                 size="lg"
                 disabled={save.isPending || !allPicked}
-                onClick={() =>
-                  save.mutate(withPickedDays(week, days), {
+                onClick={() => {
+                  let ready
+                  try {
+                    ready = finished()
+                  } catch (err) {
+                    setSaveProblem(message(err))
+                    return
+                  }
+                  setSaveProblem(null)
+                  const saved = ready
+                  save.mutate(saved, {
                     onSuccess: () => {
-                      toast(`שבוע ${weekRange(week.startsOn, week.endsOn)} נשמר`)
+                      if (dateless) {
+                        rememberPlan(weekday(summaryDay), plan)
+                        toast(`יום ${dayName(summaryDay)} ${dayMonth(summaryDay)} נשמר`)
+                        navigate(`/?week=${saved.startsOn}&view=day&day=${summaryDay}`)
+                      } else {
+                        toast(`שבוע ${weekRange(saved.startsOn, saved.endsOn)} נשמר`)
+                        navigate(`/?week=${saved.startsOn}`)
+                      }
                       setState({ kind: 'idle' })
-                      navigate(`/?week=${week.startsOn}`)
                     },
                   })
-                }
+                }}
               >
                 {save.isPending ? 'שומרים…' : 'שמירה'}
               </Button>

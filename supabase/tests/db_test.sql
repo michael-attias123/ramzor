@@ -30,7 +30,7 @@ begin
     assert not has_table_privilege('anon', 'public.' || t.relname, 'select'), format('anon can read %s', t.relname);
     assert has_table_privilege('authenticated', 'public.' || t.relname, 'select'), format('no select grant on %s', t.relname);
   end loop;
-  assert not has_function_privilege('anon', 'public.import_week(uuid, date, date, text[], jsonb, jsonb)', 'execute'),
+  assert not has_function_privilege('anon', 'public.import_week(uuid, date, date, text[], jsonb, jsonb, date[])', 'execute'),
     'anon can execute import_week';
   assert not has_function_privilege('anon', 'public.is_class_teacher(uuid)', 'execute'),
     'anon can execute is_class_teacher';
@@ -66,20 +66,34 @@ begin
 end;
 $$;
 
--- Re-importing only red leaves green and yellow alone --------------------------
+-- Re-importing red for one day replaces that day's red only --------------------
 select public.import_week(
   '00000000-0000-0000-0000-0000000000a1', '2026-11-29', '2026-12-05', array['red'],
   '[{"national_id": "222222222", "full_name": "לוי יואב"}]',
-  '[{"national_id": "222222222", "color": "red", "day": "2026-12-01", "lesson": 6}]'
+  '[{"national_id": "222222222", "color": "red", "day": "2026-11-29", "lesson": 6}]'
 ) as week_id_again \gset
 
 do $$
 begin
   assert (select count(*) from public.weeks) = 1, 'same week imported twice';
-  assert (select count(*) from public.marks where color = 'red') = 1, 'red marks not replaced';
+  assert (select array_agg(lesson) from public.marks where color = 'red' and day = '2026-11-29') = array[6]::smallint[],
+    'the day''s red marks not replaced';
   assert (select count(*) from public.marks where color = 'green') = 1, 'green wiped by a red-only import';
   assert (select count(*) from public.marks where color = 'yellow') = 1, 'yellow wiped by a red-only import';
   assert (select count(*) from public.week_students) = 3, 'roster shrank on a partial import';
+end;
+$$;
+
+-- An upload of another day keeps the first: teachers upload every evening.
+select public.import_week(
+  '00000000-0000-0000-0000-0000000000a1', '2026-11-29', '2026-12-05', array['red'],
+  '[{"national_id": "222222222", "full_name": "לוי יואב"}]',
+  '[{"national_id": "222222222", "color": "red", "day": "2026-12-01", "lesson": 6}]'
+) as week_id_again \gset
+do $$
+begin
+  assert (select count(*) from public.marks where color = 'red') = 2, 'a later day wiped an earlier one';
+  assert exists (select 1 from public.marks where color = 'red' and day = '2026-11-29' and lesson = 6), 'Sunday''s red is gone';
 end;
 $$;
 
@@ -239,7 +253,8 @@ select public.import_week(
   '00000000-0000-0000-0000-0000000000a1', '2026-11-29', '2026-12-05', array['red', 'yellow'],
   '[{"national_id": "012345678", "full_name": "כהן דנה"}, {"national_id": "222222222", "full_name": "לוי יואב"}]',
   '[{"national_id": "222222222", "color": "red", "day": "2026-11-29", "lesson": 2},
-    {"national_id": "012345678", "color": "yellow", "day": "2026-12-02", "lesson": 4}]'
+    {"national_id": "012345678", "color": "yellow", "day": "2026-12-02", "lesson": 4}]',
+  array['2026-11-30']::date[]
 ) as week_id \gset
 
 do $$
@@ -479,5 +494,81 @@ begin
   end;
 end;
 $$;
+
+-- Daily uploads, and files without ID numbers ------------------------------------
+do $$
+begin
+  assert not has_function_privilege('anon', 'public.import_week(uuid, date, date, text[], jsonb, jsonb, date[])', 'execute'),
+    'anon can execute import_week';
+  assert not exists (select 1 from pg_proc where proname = 'import_week' and pronargs = 6), 'the old import_week is still there';
+end;
+$$;
+set role authenticated;
+select public.test_login('00000000-0000-0000-0000-00000000000a');
+-- Sunday, from a file without IDs ("ריכוז התנהגות"): students by name.
+select public.import_week(
+  '00000000-0000-0000-0000-0000000000a1', '2027-01-17', '2027-01-23', array['green'],
+  '[{"national_id": null, "full_name": "טל רון"}, {"national_id": null, "full_name": "גיא בר"}]',
+  '[{"national_id": null, "full_name": "טל רון", "color": "green", "day": "2027-01-17", "lesson": 1},
+    {"national_id": null, "full_name": "גיא בר", "color": "green", "day": "2027-01-17", "lesson": 1}]'
+) as daily_week \gset
+-- Monday's upload: the same names, no new students, and Sunday stays.
+select public.import_week(
+  '00000000-0000-0000-0000-0000000000a1', '2027-01-17', '2027-01-23', array['green'],
+  '[{"national_id": null, "full_name": "טל רון"}, {"national_id": null, "full_name": "גיא בר"}]',
+  '[{"national_id": null, "full_name": " טל רון ", "color": "green", "day": "2027-01-18", "lesson": 1}]'
+) as daily_week \gset
+select set_config('test.daily_week', :'daily_week', false);
+do $$
+declare
+  w uuid := current_setting('test.daily_week')::uuid;
+begin
+  assert (select count(*) from public.students where trim(full_name) in ('טל רון', 'גיא בר')) = 2, 'the same names made new students';
+  assert (select count(*) from public.marks where week_id = w and day = '2027-01-17') = 2, 'Monday''s upload wiped Sunday';
+  assert (select count(*) from public.marks where week_id = w and day = '2027-01-18') = 1, 'Monday''s mark missing';
+  assert (select count(*) from public.week_students where week_id = w) = 2, 'roster wrong';
+end;
+$$;
+-- A weekly file with IDs gives the name-only student their ID; still one student.
+select public.import_week(
+  '00000000-0000-0000-0000-0000000000a1', '2027-01-17', '2027-01-23', array['red'],
+  '[{"national_id": "444444444", "full_name": "טל רון"}]',
+  '[{"national_id": "444444444", "color": "red", "day": "2027-01-19", "lesson": 2}]'
+) as daily_week \gset
+do $$
+begin
+  assert (select count(*) from public.students where trim(full_name) = 'טל רון') = 1, 'an ID file made a second student';
+  assert (select count(*) from public.marks m join public.students st on st.id = m.student_id
+          where st.full_name = 'טל רון' and m.week_id = current_setting('test.daily_week')::uuid) = 3,
+    'the student''s marks from both files do not meet';
+end;
+$$;
+-- A picked day with no marks in the file clears that day (p_days).
+select public.import_week(
+  '00000000-0000-0000-0000-0000000000a1', '2027-01-17', '2027-01-23', array['green'],
+  '[{"national_id": null, "full_name": "גיא בר"}]', '[]', array['2027-01-17']::date[]
+) as daily_week \gset
+do $$
+begin
+  assert not exists (select 1 from public.marks where week_id = current_setting('test.daily_week')::uuid and day = '2027-01-17'),
+    'the picked day kept its old marks';
+  assert exists (select 1 from public.marks where week_id = current_setting('test.daily_week')::uuid and day = '2027-01-18'),
+    'another day was cleared';
+  begin
+    perform public.import_week('00000000-0000-0000-0000-0000000000a1', '2027-01-17', '2027-01-23', array['green'],
+      '[{"national_id": null, "full_name": "גיא בר"}]', '[]', array['2027-02-01']::date[]);
+    raise exception 'a day outside the week accepted';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform public.import_week('00000000-0000-0000-0000-0000000000a1', '2027-01-17', '2027-01-23', array['green'],
+      '[{"national_id": null, "full_name": "גיא בר"}]',
+      '[{"national_id": null, "full_name": "מישהו אחר", "color": "green", "day": "2027-01-17", "lesson": 1}]');
+    raise exception 'a mark of a name not in the file accepted';
+  exception when invalid_parameter_value then null;
+  end;
+end;
+$$;
+reset role;
 
 \echo 'db_test: all checks passed'
