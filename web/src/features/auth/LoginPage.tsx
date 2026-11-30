@@ -6,10 +6,19 @@ import { Field } from '@/components/ui/Field'
 import { ErrorNote } from '@/components/ui/Section'
 import { TrafficMark } from '@/app/Layout'
 
-/** A username with no "@" signs in as <username>@ramzor.local (see scripts/add-teacher.mjs). */
+/**
+ * The login email behind a username (scripts/add-teacher.mjs has the same rule;
+ * keep them in step). A name in English letters signs in as
+ * <name>@ramzor.local. Supabase refuses other letters in an email, so a name
+ * such as "יהלי" becomes u.<its UTF-8 bytes in hex>@ramzor.local. The teacher
+ * only ever types the name.
+ */
 export function toLoginEmail(username: string): string {
-  const u = username.trim().toLowerCase()
-  return u.includes('@') ? u : `${u}@ramzor.local`
+  const u = username.trim().normalize('NFC').toLowerCase()
+  if (u.includes('@')) return u
+  if (/^[a-z0-9._-]+$/.test(u)) return `${u}@ramzor.local`
+  const hex = [...new TextEncoder().encode(u)].map((b) => b.toString(16).padStart(2, '0')).join('')
+  return `u.${hex}@ramzor.local`
 }
 
 export function LoginPage() {

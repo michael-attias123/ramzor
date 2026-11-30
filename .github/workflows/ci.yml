@@ -38,7 +38,7 @@ jobs:
     timeout-minutes: 10
     services:
       postgres:
-        image: postgres:16
+        image: postgres:17
         env:
           POSTGRES_PASSWORD: postgres
         ports: ['5432:5432']
@@ -85,6 +85,8 @@ jobs:
   security:
     permissions:
       contents: read
+      # gitleaks lists a pull request's commits; without this it gets a 403 on PRs.
+      pull-requests: read
     uses: michael-attias123/shared-platform/.github/workflows/security.yml@main
     with:
       shellcheck: 'scripts/*.sh'
