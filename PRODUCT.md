@@ -1,0 +1,69 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+## Users
+
+Homeroom teachers (מחנכות ומחנכים) in an Israeli school, with low confidence in technology. They check ramzor on a phone in the few minutes between lessons, often standing in a corridor or the staff room, and on a laptop at home in the evening when they upload the week's files. One teacher, one class of about 40 students.
+
+Their job: **"who needs my attention this week"**, then "what exactly happened with this student", so they can talk to the student or the parents.
+
+## Product Purpose
+
+Every week the school system exports three Excel files per class: green (praise), yellow (warning) and red (behavior event) marks per student, per lesson. Read raw, they are a wall of V marks. ramzor turns them into one calm screen: who is red, yellow or green this week, who improved or got worse, and one student's week and history on tap.
+
+Success: a teacher opens the app between lessons and within seconds knows which students to look at, without reading a spreadsheet.
+
+## Positioning
+
+The status is the teacher's own rule, not the system's: thresholds the teacher sets (how many red marks make a student red) turn raw marks into a weekly traffic light. The mechanism is the traffic light itself (רמזור): a sign every Israeli child and adult reads instantly.
+
+## Operating Context
+
+- Input: three .xlsx exports per week, uploaded together (or one color at a time) on the class-management screen. Layout: A1 title `<class> - טבלת התנהגות שבועית - <color> - DD/MM/YYYY - DD/MM/YYYY`; row 3 headers; one student per row; `V` marks. Each color comes by day: a date column (`DD/MM/YYYY (א׳)`) followed by that day's lesson columns. A lesson on a day carries one mark, of one color. Green and yellow may also come as lesson numbers for the whole week with no day (the format of the first sample files); those marks keep no day.
+- Files are parsed in the browser; only the parsed marks reach the database.
+- Each teacher signs in with a username and password the owner creates. There is no open sign-up.
+- Runs locally on the owner's laptop for now (Supabase in Docker); moves to shared hosting later.
+
+## Capabilities and Constraints
+
+- Screens: login, class view (the week at a glance), student view (week detail and history), marking (one lesson for the whole class), day report (the whole class on one day, downloadable as PDF and Word), class management (upload, weeks, thresholds, roster, account).
+- Weekly or daily: the class and student views switch between the week and one chosen day. The daily class view lists each student's marks that day by lesson; the daily student view lists the day's lessons, each markable. The choice is remembered on the device.
+- Marks come from the uploaded files or from the app. In the app a teacher gives a student one color per lesson (or clears it), either from the marking tab (pick day and lesson, then each student) or from a student's daily view. Each tap is saved at once. Marking a day in a week that was never uploaded creates that week with the latest class list; marking needs a class list, so the first week still comes from the files.
+- Status rule: red when red marks ≥ `red_min_red` (default 3); otherwise yellow when red ≥ `yellow_min_red` (1) or yellow ≥ `yellow_min_yellow` (2); otherwise green. Per week.
+- Lesson numbers are lesson hours. When a green or yellow export has no day, its lesson numbers count for the whole week.
+- Lessons run 0 to 8 (0 is the early lesson, shown in tables only when someone was marked in it).
+- Day color: each student's day gets a color from that day's marks by a separate daily rule (class management; defaults red from 2 red marks, yellow from 1 red or 1 yellow). The teacher can override it on the student's daily view; the override is kept and can be cleared back to automatic. A day with no marks in the class and no override has no color. It shows in the daily class list, as a summary column next to each day in the student's week grid, and in the day report.
+- Day report: a student × lesson table for one day with each student's day color and totals per color; downloads as PDF (pages drawn in the browser) and Word (.docx, a real editable right-to-left table that also opens in Google Docs). Files are made on the device and sent nowhere.
+- Student statistics: the share of marked lessons in a chosen color (red by default) over a chosen range (last week, last month, 3 months, all time), with the other two colors beside it, and a line over time (by day for a week, by week otherwise). Lessons with no mark are no data: they are left out of every share, and a period with none has no point.
+- Re-uploading one color replaces only that color's file marks for the week. Marks made in the app stay, and where the teacher marked a lesson in the app, the file's mark for that lesson is skipped.
+- Terminology: "סימון" (a mark), "שיעור" (lesson), "שבוע" (week, Sunday to Saturday), "הכיתה", "ניהול כיתה".
+
+## Brand Commitments
+
+- Name: ramzor (רמזור).
+- Voice: calm, warm and trustworthy, never childish, never alarmist. Hebrew, gender-neutral and plural ("העלו", "בחרו"). Plain sentences, no jargon.
+
+## Evidence on Hand
+
+- `fixtures/*.xlsx`: invented students in the exact export layout (synthetic; for tests and the demo).
+- Real exports exist but are personal data of minors and never enter the repository.
+- The demo build (`pnpm dev:demo`) runs on invented sample data, labeled as a demo.
+
+## Product Principles
+
+1. Attention first: the screen answers "who needs me this week" before anything else.
+2. Color is never the only signal: every status has a word and a distinct shape.
+3. Privacy of minors: the national ID is used only to match students across weeks. It is never shown or logged, and the app sends no telemetry.
+4. Nothing destructive without a second tap, and no upload silently erases another color.
+5. Obvious over clever: one primary action per screen, big targets, plain words.
+
+## Accessibility & Inclusion
+
+- Hebrew, RTL throughout; numbers and dates isolated LTR (`.num`).
+- WCAG AA contrast in light and dark, traffic-light colors included (yellow carries dark text).
+- Base text 17–18px, tap targets at least 44px, works one-handed on a phone.

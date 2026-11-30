@@ -1,0 +1,15 @@
+node_modules/
+dist/
+dist-demo/
+coverage/
+.env
+.env.*
+!.env.example
+supabase/.temp/
+supabase/.branches/
+# Real school exports never enter the repo; only the invented fixtures do.
+*.xlsx
+!fixtures/*.xlsx
+.impeccable/review/
+.impeccable/mocks/
+.DS_Store

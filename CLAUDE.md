@@ -1,0 +1,21 @@
+# ramzor
+
+Traffic-light weekly behavior app for homeroom teachers. Hebrew, RTL, phone-first. Product truth: PRODUCT.md. Visual system: DESIGN.md.
+
+## Layout
+- `web/`: React 19 + Vite 8 + Tailwind 4 + TanStack Query + React Router 7. `pnpm dev`, `pnpm dev:demo` (in-browser fake Supabase, invented data), `pnpm lint|typecheck|test|build|build:demo`.
+- `web/src/import/`: `parseWorkbook(rows)` (one export → typed file) and `combineFiles()` (checks and merges a week). Pure; tested on `fixtures/`.
+- `web/src/lib/status.ts`: the one status rule (thresholds), used by every view. Counts are aggregated in the client.
+- `web/src/demo/`: the stand-in client. `rpc.ts` is a TS port of `import_week` and `set_mark`; keep it in step with the SQL.
+- `supabase/migrations/`: RLS on every table via `is_class_teacher(class_id)`, explicit grants, no PUBLIC execute. `import_week` (uploads) and `set_mark` (one lesson from the app) are the only writes to marks; `marks.source` tells file marks from app marks.
+- `scripts/`: `local.sh` (laptop run), `add-teacher.mjs`, `make-fixtures.mjs`, `db-test.sh`.
+
+## Rules
+- Never commit real Excel exports. `*.xlsx` is ignored except `fixtures/`, and CI enforces it.
+- Never select, show or log `students.national_id` in the UI; it only matches students across weeks.
+- No telemetry and no localStorage cache of student data (the demo's own fake data excepted).
+- Copy is Hebrew, gender-neutral plural; every error is one plain sentence.
+- Status is never color alone: color + word + shape (octagon / triangle / circle).
+- Numbers and dates go in `<span class="num">`. Use logical CSS (`ms-`, `pe-`, `start-`).
+- Design work: the impeccable skill (`.claude/skills/impeccable`); read `reference/craft-floor.md` before UI edits; run `npx impeccable detect web/src`.
+- Checks before pushing: the web checks above and `./scripts/db-test.sh`.
