@@ -116,6 +116,8 @@ export function createSeed(): Db {
     week_students,
     marks,
     day_colors: [],
+    lesson_plans: [],
+    other_group_lessons: [],
     ...demoUsers(),
   }
 }
@@ -132,6 +134,8 @@ export function createEmptyClass(name: string): Db {
     week_students: [],
     marks: [],
     day_colors: [],
+    lesson_plans: [],
+    other_group_lessons: [],
     ...demoUsers(),
   }
 }

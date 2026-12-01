@@ -498,9 +498,9 @@ $$;
 -- Daily uploads, and files without ID numbers ------------------------------------
 do $$
 begin
-  assert not has_function_privilege('anon', 'public.import_week(uuid, date, date, text[], jsonb, jsonb, date[])', 'execute'),
+  assert not has_function_privilege('anon', 'public.import_week(uuid, date, date, text[], jsonb, jsonb, date[], jsonb)', 'execute'),
     'anon can execute import_week';
-  assert not exists (select 1 from pg_proc where proname = 'import_week' and pronargs = 6), 'the old import_week is still there';
+  assert not exists (select 1 from pg_proc where proname = 'import_week' and pronargs in (6, 7)), 'an old import_week is still there';
 end;
 $$;
 set role authenticated;
@@ -566,6 +566,84 @@ begin
       '[{"national_id": null, "full_name": "מישהו אחר", "color": "green", "day": "2027-01-17", "lesson": 1}]');
     raise exception 'a mark of a name not in the file accepted';
   exception when invalid_parameter_value then null;
+  end;
+end;
+$$;
+reset role;
+
+-- The timetable, and parallel groups of different lengths --------------------------
+set role authenticated;
+select public.test_login('00000000-0000-0000-0000-00000000000a');
+insert into public.lesson_plans (class_id, weekday, plan)
+values ('00000000-0000-0000-0000-0000000000a1', 0, '[{"name": "אנגלית - מורה", "lessons": 2, "start": null}]');
+update public.lesson_plans set plan = '[{"name": "אנגלית - מורה", "lessons": 1, "start": 2}]'
+where class_id = '00000000-0000-0000-0000-0000000000a1' and weekday = 0;
+do $$
+begin
+  assert (select plan -> 0 ->> 'start' from public.lesson_plans where weekday = 0) = '2', 'the timetable was not saved';
+  begin
+    insert into public.lesson_plans (class_id, weekday, plan) values ('00000000-0000-0000-0000-0000000000a1', 7, '[]');
+    raise exception 'weekday 7 accepted';
+  exception when check_violation then null;
+  end;
+end;
+$$;
+-- English in two groups on Sunday: group 1 in lessons 1-2, group 2 only in lesson 1.
+-- רון גל is in group 1, נוי שקד in group 2, עדי לב in no group (absent in the lesson both had).
+select public.import_week(
+  '00000000-0000-0000-0000-0000000000a1', '2027-01-24', '2027-01-30', array['green'],
+  '[{"national_id": null, "full_name": "רון גל"}, {"national_id": null, "full_name": "נוי שקד"}, {"national_id": null, "full_name": "עדי לב"}]',
+  '[{"national_id": null, "full_name": "רון גל", "color": "green", "day": "2027-01-24", "lesson": 1},
+    {"national_id": null, "full_name": "רון גל", "color": "green", "day": "2027-01-24", "lesson": 2},
+    {"national_id": null, "full_name": "נוי שקד", "color": "green", "day": "2027-01-24", "lesson": 1}]',
+  array['2027-01-24']::date[],
+  '[{"national_id": null, "full_name": "נוי שקד", "day": "2027-01-24", "lesson": 2},
+    {"national_id": null, "full_name": "עדי לב", "day": "2027-01-24", "lesson": 2}]'
+) as group_week \gset
+select set_config('test.group_week', :'group_week', false);
+do $$
+declare
+  id_of uuid;
+begin
+  select id into id_of from public.students where full_name = 'נוי שקד';
+  assert not exists (select 1 from public.student_absences('00000000-0000-0000-0000-0000000000a1', id_of)),
+    'a lesson of the other group counted as an absence';
+  select id into id_of from public.students where full_name = 'עדי לב';
+  assert (select lessons from public.student_absences('00000000-0000-0000-0000-0000000000a1', id_of)) = 1,
+    'no group: absent in the lesson both groups had, and only that';
+  assert (select count(*) from public.other_group_lessons where week_id = current_setting('test.group_week')::uuid) = 2,
+    'the other groups'' lessons were not saved';
+  begin
+    perform public.import_week('00000000-0000-0000-0000-0000000000a1', '2027-01-24', '2027-01-30', array['green'],
+      '[{"national_id": null, "full_name": "רון גל"}]', '[]', null,
+      '[{"national_id": null, "full_name": "מישהו אחר", "day": "2027-01-24", "lesson": 2}]');
+    raise exception 'another group''s lesson of a name not in the file accepted';
+  exception when invalid_parameter_value then null;
+  end;
+end;
+$$;
+-- A new upload of Sunday replaces them.
+select public.import_week(
+  '00000000-0000-0000-0000-0000000000a1', '2027-01-24', '2027-01-30', array['green'],
+  '[{"national_id": null, "full_name": "רון גל"}]',
+  '[{"national_id": null, "full_name": "רון גל", "color": "green", "day": "2027-01-24", "lesson": 1}]'
+) as group_week \gset
+do $$
+begin
+  assert not exists (select 1 from public.other_group_lessons where week_id = current_setting('test.group_week')::uuid),
+    'a new upload of the day kept the old groups';
+end;
+$$;
+-- Teacher B sees neither.
+select public.test_login('00000000-0000-0000-0000-00000000000b');
+do $$
+begin
+  assert not exists (select 1 from public.lesson_plans), 'teacher B sees class A''s timetable';
+  assert not exists (select 1 from public.other_group_lessons), 'teacher B sees class A''s groups';
+  begin
+    insert into public.lesson_plans (class_id, weekday, plan) values ('00000000-0000-0000-0000-0000000000a1', 1, '[]');
+    raise exception 'teacher B wrote class A''s timetable';
+  exception when insufficient_privilege then null;
   end;
 end;
 $$;

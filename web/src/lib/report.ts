@@ -1,6 +1,6 @@
 import type { Color } from '@/import/types'
 import type { DayColor } from './dayColor'
-import { absences } from './absence'
+import { absences, type OtherGroupRow } from './absence'
 
 /** A lesson's cell: its color, 'absent' for a lesson the class had with no mark for the student, or null. */
 export type ReportCell = Color | 'absent' | null
@@ -41,10 +41,12 @@ export function buildDayReport(input: {
   students: { id: string; name: string }[]
   /** The week's marks, every student. */
   marks: { student_id: string; color: Color; day: string | null; lesson: number; week_id?: string }[]
+  /** Lessons of another group (parallel groups): not absences. */
+  otherGroups?: OtherGroupRow[]
   colorOf: (studentId: string, day: string) => DayColor | null
 }): DayReport {
   const today = input.marks.filter((m) => m.day === input.day)
-  const missed = absences(input.marks)
+  const missed = absences(input.marks, input.otherGroups)
   const top = Math.max(8, ...today.map((m) => m.lesson))
   const lessons = Array.from({ length: top + 1 }, (_, i) => i).filter((l) => l > 0 || today.some((m) => m.lesson === 0))
 

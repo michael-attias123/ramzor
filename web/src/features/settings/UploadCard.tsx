@@ -2,8 +2,10 @@ import { useRef, useState, type DragEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Check, FileSpreadsheet, Minus, Upload } from 'lucide-react'
 import { combineFiles, withPickedDays, type Combined } from '@/import/combine'
-import { defaultPlan, withSummaryDay, type PlanItem } from '@/import/subjects'
-import { LessonPlan, rememberPlan, rememberedPlan } from './LessonPlan'
+import { planFromTimetable, timetableAfter, withSummaryDay, type PlanItem } from '@/import/subjects'
+import { LessonPlan } from './LessonPlan'
+import { useQueryClient } from '@tanstack/react-query'
+import * as api from '@/features/class/api'
 import { ImportError } from '@/import/parseWorkbook'
 import { COLOR_LABEL, COLORS, type Color } from '@/import/types'
 import { addDays, todayISO, weekday, weekStart } from '@/lib/dates'
@@ -14,7 +16,8 @@ import { Button } from '@/components/ui/Button'
 import { ErrorNote, Section } from '@/components/ui/Section'
 import { useToast } from '@/components/ui/Toast'
 import { useClass } from '@/app/ClassContext'
-import { useImportWeek, useWeeks } from '@/features/class/hooks'
+import { keys, useImportWeek, useWeeks } from '@/features/class/hooks'
+import type { SubjectCounts } from '@/import/types'
 
 type State = { kind: 'idle' } | { kind: 'reading' } | { kind: 'error'; message: string } | { kind: 'ready'; combined: Combined }
 
@@ -71,7 +74,29 @@ export function UploadCard() {
   // A "ריכוז התנהגות" upload: its day, and which lessons each subject was.
   const [summaryDay, setSummaryDay] = useState('')
   const [plan, setPlan] = useState<PlanItem[]>([])
+  // The class timetable for that weekday, as loaded (null: none yet).
+  const [timetable, setTimetable] = useState<PlanItem[] | null>(null)
   const [saveProblem, setSaveProblem] = useState<string | null>(null)
+  const qc = useQueryClient()
+
+  /** The timetable of the day's weekday, shared by the class's teachers; null when there is none or it can't be read. */
+  async function timetableOf(day: string): Promise<PlanItem[] | null> {
+    const wd = weekday(day)
+    try {
+      return await qc.fetchQuery({ queryKey: keys.lessonPlan(cls.id, wd), queryFn: () => api.fetchLessonPlan(cls.id, wd) })
+    } catch {
+      return null
+    }
+  }
+
+  /** Another day picked: start from that weekday's timetable, if the class has one; else keep the teacher's plan. */
+  async function pickSummaryDay(day: string, subjects: SubjectCounts[]) {
+    setSummaryDay(day)
+    if (!day) return
+    const saved = await timetableOf(day)
+    setTimetable(saved)
+    if (saved) setPlan(planFromTimetable(saved, subjects))
+  }
 
   async function take(files: File[]) {
     if (files.length === 0) return
@@ -93,8 +118,10 @@ export function UploadCard() {
       setDays(Object.fromEntries(combined.week.undated.filter((u) => u.suggestedDay).map((u) => [u.color, u.suggestedDay!])))
       if (combined.week.dateless) {
         const day = combined.week.dateless.suggestedDay
+        const saved = await timetableOf(day)
         setSummaryDay(day)
-        setPlan(rememberedPlan(weekday(day), defaultPlan(combined.week.dateless.subjects)))
+        setTimetable(saved)
+        setPlan(planFromTimetable(saved, combined.week.dateless.subjects))
       }
       setSaveProblem(null)
       setState({ kind: 'ready', combined })
@@ -200,11 +227,7 @@ export function UploadCard() {
                     type="date"
                     value={summaryDay}
                     max={todayISO()}
-                    onChange={(e) => {
-                      const day = e.target.value
-                      setSummaryDay(day)
-                      if (day) setPlan((p) => rememberedPlan(weekday(day), p))
-                    }}
+                    onChange={(e) => pickSummaryDay(e.target.value, dateless.subjects)}
                     className="num min-h-12 w-full max-w-xs rounded-lg border border-line bg-surface px-3 text-ink focus:border-focus focus:ring-2 focus:ring-focus/25 focus:outline-none"
                   />
                   {summaryDay && (
@@ -213,7 +236,13 @@ export function UploadCard() {
                     </p>
                   )}
                 </div>
-                <LessonPlan subjects={dateless.subjects} plan={plan} onChange={setPlan} />
+                <LessonPlan
+                  subjects={dateless.subjects}
+                  plan={plan}
+                  onChange={setPlan}
+                  weekdayName={summaryDay ? DAY_NAMES[weekday(summaryDay)] : undefined}
+                  fromTimetable={Boolean(timetable?.length)}
+                />
               </>
             )}
             {exists && (
@@ -240,7 +269,12 @@ export function UploadCard() {
                   save.mutate(saved, {
                     onSuccess: () => {
                       if (dateless) {
-                        rememberPlan(weekday(summaryDay), plan)
+                        // The plan becomes the class timetable for this weekday.
+                        const wd = weekday(summaryDay)
+                        api
+                          .saveLessonPlan(cls.id, wd, timetableAfter(plan, timetable))
+                          .then(() => qc.invalidateQueries({ queryKey: keys.lessonPlan(cls.id, wd) }))
+                          .catch(() => toast('הסימונים נשמרו, אבל מערכת השעות לא נשמרה. בהעלאה הבאה יהיה צריך לסדר שוב.'))
                         toast(`יום ${dayName(summaryDay)} ${dayMonth(summaryDay)} נשמר`)
                         navigate(`/?week=${saved.startsOn}&view=day&day=${summaryDay}`)
                       } else {

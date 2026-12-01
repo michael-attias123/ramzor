@@ -4,7 +4,7 @@ import { DEFAULT_DAY_RULE, DEFAULT_THRESHOLDS, countMarks, emptyCounts, statusOf
 import { useClass } from '@/app/ClassContext'
 import type { Color, ParsedWeek } from '@/import/types'
 import { addDays, todayISO } from '@/lib/dates'
-import { absences, type Absences } from '@/lib/absence'
+import { absences, type Absences, type OtherGroupRow } from '@/lib/absence'
 import * as api from './api'
 
 export const keys = {
@@ -15,6 +15,8 @@ export const keys = {
   students: (classId: string) => ['class', classId, 'students'] as const,
   marks: (classId: string, weekIds: string[]) => ['class', classId, 'marks', ...weekIds] as const,
   roster: (classId: string, weekIds: string[]) => ['class', classId, 'roster', ...weekIds] as const,
+  otherGroups: (classId: string, weekIds: string[]) => ['class', classId, 'other-groups', ...weekIds] as const,
+  lessonPlan: (classId: string, weekday: number) => ['class', classId, 'lesson-plan', weekday] as const,
   student: (classId: string, studentId: string) => ['class', classId, 'student', studentId] as const,
 }
 
@@ -112,17 +114,28 @@ export function useClassWeek(weekId: string | undefined, previousId: string | un
   const ids = [weekId, previousId].filter(Boolean) as string[]
   const marks = useQuery({ queryKey: keys.marks(id, ids), queryFn: () => api.fetchMarks(id, ids), enabled: ids.length > 0 })
   const roster = useQuery({ queryKey: keys.roster(id, ids), queryFn: () => api.fetchRoster(id, ids), enabled: ids.length > 0 })
+  const groups = useQuery({ queryKey: keys.otherGroups(id, ids), queryFn: () => api.fetchOtherGroups(id, ids), enabled: ids.length > 0 })
 
-  const loading = students.isPending || (ids.length > 0 && (marks.isPending || roster.isPending))
-  const error = students.error ?? marks.error ?? roster.error
+  const loading = students.isPending || (ids.length > 0 && (marks.isPending || roster.isPending || groups.isPending))
+  const error = students.error ?? marks.error ?? roster.error ?? groups.error
   if (loading || error || !weekId) {
-    return { rows: [] as StudentWeek[], weekMarks: [] as api.MarkRow[], missed: absences([]), previousCounts: null, loading, error, thresholds }
+    return {
+      rows: [] as StudentWeek[],
+      weekMarks: [] as api.MarkRow[],
+      otherGroups: [] as OtherGroupRow[],
+      missed: absences([]),
+      previousCounts: null,
+      loading,
+      error,
+      thresholds,
+    }
   }
 
   const names = new Map((students.data ?? []).map((s) => [s.id, s.full_name]))
   const weekMarks = (marks.data ?? []).filter((m) => m.week_id === weekId)
   const now = countMarks(weekMarks)
-  const missed: Absences = absences(weekMarks)
+  const otherGroups = (groups.data ?? []).filter((g) => g.week_id === weekId)
+  const missed: Absences = absences(weekMarks, otherGroups)
   const before = countMarks((marks.data ?? []).filter((m) => m.week_id === previousId))
   const wasThere = new Set((roster.data ?? []).filter((r) => r.week_id === previousId).map((r) => r.student_id))
 
@@ -141,7 +154,7 @@ export function useClassWeek(weekId: string | undefined, previousId: string | un
     previousCounts = { red: 0, yellow: 0, green: 0 }
     for (const sid of wasThere) previousCounts[statusOf(before.get(sid) ?? emptyCounts(), thresholds)]++
   }
-  return { rows, weekMarks, missed, previousCounts, loading, error, thresholds }
+  return { rows, weekMarks, otherGroups, missed, previousCounts, loading, error, thresholds }
 }
 
 export function useStudentHistory(studentId: string) {

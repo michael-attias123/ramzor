@@ -1,6 +1,8 @@
 import { supabase, unwrap } from '@/lib/supabase'
 import { DEFAULT_DAY_RULE, DEFAULT_THRESHOLDS, type Settings, type Thresholds } from '@/lib/status'
 import type { Color, ParsedWeek } from '@/import/types'
+import type { PlanItem } from '@/import/subjects'
+import type { OtherGroupRow } from '@/lib/absence'
 
 export interface ClassRow {
   id: string
@@ -121,6 +123,34 @@ export async function fetchStudentAbsences(classId: string, studentId: string): 
   )
 }
 
+/** Lessons of another group, per student (other_group_lessons): not absences. */
+export async function fetchOtherGroups(classId: string, weekIds: string[]): Promise<(OtherGroupRow & { week_id: string })[]> {
+  if (weekIds.length === 0) return []
+  return allPages<OtherGroupRow & { week_id: string }>((from, to) =>
+    supabase
+      .from('other_group_lessons')
+      .select('week_id, student_id, day, lesson')
+      .eq('class_id', classId)
+      .in('week_id', weekIds)
+      .order('day')
+      .order('student_id')
+      .order('lesson')
+      .range(from, to),
+  )
+}
+
+/** The class timetable for a weekday (0 = Sunday): the lesson plan last saved with an upload of that day. */
+export async function fetchLessonPlan(classId: string, weekday: number): Promise<PlanItem[] | null> {
+  const rows = unwrap(
+    await supabase.from('lesson_plans').select('plan').eq('class_id', classId).eq('weekday', weekday),
+  ) as { plan: PlanItem[] }[]
+  return rows[0]?.plan ?? null
+}
+
+export async function saveLessonPlan(classId: string, weekday: number, plan: PlanItem[]) {
+  unwrap(await supabase.from('lesson_plans').upsert({ class_id: classId, weekday, plan, updated_at: new Date().toISOString() }))
+}
+
 export async function fetchRoster(classId: string, weekIds: string[]): Promise<RosterRow[]> {
   if (weekIds.length === 0) return []
   return unwrap(
@@ -152,6 +182,13 @@ export async function importWeek(classId: string, week: ParsedWeek): Promise<str
       })),
       // Days to clear even with no marks in the upload; the days of its marks are cleared anyway.
       p_days: week.coverDays ?? [],
+      // Lessons of another group (parallel groups of different lengths): not absences.
+      p_other_groups: (week.otherGroups ?? []).map((g) => ({
+        national_id: g.nationalId,
+        ...(g.nationalId ? {} : { full_name: g.fullName }),
+        day: g.day,
+        lesson: g.lesson,
+      })),
     }),
   ) as string
 }
