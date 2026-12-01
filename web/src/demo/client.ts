@@ -184,6 +184,7 @@ function cascadeDelete(table: string, rows: Row[]) {
   db.week_students = db.week_students.filter((r) => !ids.has(r.week_id))
   db.marks = db.marks.filter((r) => !ids.has(r.week_id))
   db.day_colors = db.day_colors.filter((r) => !ids.has(r.week_id))
+  db.other_group_lessons = db.other_group_lessons.filter((r) => !ids.has(r.week_id))
 }
 
 function session() {

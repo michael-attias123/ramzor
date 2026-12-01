@@ -1,0 +1,28 @@
+diff --git a/commonjs/xlsx/parseSpreadsheetInfo.js b/commonjs/xlsx/parseSpreadsheetInfo.js
+index 006aac06ccd85952ef085d84531153c3e7d1c52e..67b3184a824695d12794aef0fca1d05c7db0e8bc 100644
+--- a/commonjs/xlsx/parseSpreadsheetInfo.js
++++ b/commonjs/xlsx/parseSpreadsheetInfo.js
+@@ -64,7 +64,8 @@ function parseSpreadsheetInfo(content, parseXml) {
+       //     ns:id="rId3"/>
+       // </sheets>
+       // ```
+-      if (attributes.name) {
++      if (attributes.name !== undefined) {
++        // ramzor: some school exports name their only sheet "" — read it anyway.
+         state.sheets.push({
+           // `sheetId` attribute value is an arbitrary, `1`-based unique positive integer
+           // assigned to a worksheet, typically starting at `1` for the first sheet.
+diff --git a/modules/xlsx/parseSpreadsheetInfo.js b/modules/xlsx/parseSpreadsheetInfo.js
+index f348e96d98e76789308208553fbb9a3738e55d17..8ba2e7ac1f0e69da85cf1b6f3b34c38d3cdab0ff 100644
+--- a/modules/xlsx/parseSpreadsheetInfo.js
++++ b/modules/xlsx/parseSpreadsheetInfo.js
+@@ -58,7 +58,8 @@ export default function parseSpreadsheetInfo(content, parseXml) {
+       //     ns:id="rId3"/>
+       // </sheets>
+       // ```
+-      if (attributes.name) {
++      if (attributes.name !== undefined) {
++        // ramzor: some school exports name their only sheet "" — read it anyway.
+         state.sheets.push({
+           // `sheetId` attribute value is an arbitrary, `1`-based unique positive integer
+           // assigned to a worksheet, typically starting at `1` for the first sheet.

@@ -16,6 +16,7 @@ export function combineFiles(files: ParsedFile[], teacherClass: string): Combine
   if (files.length > 3) throw new ImportError('אפשר להעלות עד שלושה קבצים: ירוק, צהוב ואדום')
 
   for (const color of COLORS) {
+    // A per-subject file without a title may not say its color (null).
     if (files.filter((f) => f.color === color).length > 1) {
       throw new ImportError(`נבחרו שני קבצים בצבע ${COLOR_LABEL[color]}. צריך קובץ אחד מכל צבע`)
     }
@@ -45,11 +46,15 @@ export function combineFiles(files: ParsedFile[], teacherClass: string): Combine
   const students = new Map<string, ParsedStudent>()
   for (const f of files) for (const s of f.students) if (!students.has(studentKey(s))) students.set(studentKey(s), s)
 
-  const colors = COLORS.filter((c) => files.some((f) => f.color === c))
+  const colors = uploadedColors(files)
+  if (colors.length === 0) throw new ImportError('בקבצים אין סימונים, ואין בהם כותרת שאומרת מאיזה צבע הם')
   const missing = COLORS.filter((c) => !colors.includes(c))
   const notes = missing.length
     ? [`לא הועלה קובץ ${missing.map((c) => COLOR_LABEL[c]).join(' ו')}. הסימונים הקיימים בצבע הזה יישארו כמו שהם.`]
     : []
+  if (missing.length && files.some((f) => f.color === null && !hasMarks(f))) {
+    notes.push('באחד הקבצים אין סימונים ואין כותרת, ולכן לא ידוע מאיזה צבע הוא.')
+  }
 
   return {
     week: {
@@ -66,6 +71,24 @@ export function combineFiles(files: ParsedFile[], teacherClass: string): Combine
     },
     notes,
   }
+}
+
+const hasMarks = (f: ParsedFile) => (f.subjects ?? []).some((s) => Object.keys(s.counts).length > 0)
+
+/**
+ * The colors an upload brings, whose earlier marks on the covered days it
+ * replaces: each file's color, and for per-subject files also the colors in
+ * their cells. Three files are the three colors, even if one has no title and
+ * no marks to tell.
+ */
+function uploadedColors(files: ParsedFile[]): Color[] {
+  if (files.length === 3) return COLORS
+  const found = new Set<Color>()
+  for (const f of files) {
+    if (f.color) found.add(f.color)
+    for (const s of f.subjects ?? []) for (const c of Object.values(s.counts)) for (const k of COLORS) if (c[k]) found.add(k)
+  }
+  return COLORS.filter((c) => found.has(c))
 }
 
 /**
@@ -86,8 +109,9 @@ function mergeSubjects(files: ParsedFile[]): SubjectCounts[] {
   return names.map((name) => {
     const counts: SubjectCounts['counts'] = {}
     for (const f of files) {
-      for (const [key, n] of Object.entries(f.subjects?.find((s) => s.name === name)?.counts ?? {})) {
-        counts[key] = { ...counts[key], [f.color]: n }
+      for (const [key, byColor] of Object.entries(f.subjects?.find((s) => s.name === name)?.counts ?? {})) {
+        const sum = (counts[key] ??= {})
+        for (const c of COLORS) if (byColor[c]) sum[c] = (sum[c] ?? 0) + byColor[c]!
       }
     }
     return { name, counts }

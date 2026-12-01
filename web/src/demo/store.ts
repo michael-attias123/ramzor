@@ -35,6 +35,8 @@ function load(): Db {
       const db = JSON.parse(saved) as Db
       // Saved before a table or a settings column existed: add them, as a migration would.
       db.day_colors ??= []
+      db.lesson_plans ??= []
+      db.other_group_lessons ??= []
       if (!db.users) Object.assign(db, demoUsers())
       for (const s of db.class_settings ?? []) {
         s.day_red_min_red ??= 2
@@ -103,6 +105,8 @@ export const PRIMARY_KEYS: Record<string, string[]> = {
   week_students: ['week_id', 'student_id'],
   day_colors: ['student_id', 'day'],
   class_settings: ['class_id'],
+  lesson_plans: ['class_id', 'weekday'],
+  other_group_lessons: ['student_id', 'day', 'lesson'],
 }
 
 export function primaryKey(table: string): string[] {

@@ -1,13 +1,19 @@
 #!/usr/bin/env node
-// Writes fixtures/{green,yellow,red}.xlsx: fake weekly exports in the exact
-// layout of the school system's files, with invented names and IDs.
+// Writes fake exports in the exact layouts of the school system's files, with
+// invented names, IDs, subjects and teachers:
+//   {green,yellow,red}.xlsx          the weekly table
+//   summary-{green,yellow,red}.xlsx  "ריכוז התנהגות לתלמיד" with a title
+//   subjects-{green,yellow,red}.xlsx the same without a title, subjects in
+//                                    alphabetical order, an unnamed sheet
 // Run from the repo root after `pnpm install` in web/: node scripts/make-fixtures.mjs
 import { createRequire } from 'node:module'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const require = createRequire(new URL('../web/package.json', import.meta.url))
 const writeXlsxFile = require('write-excel-file/node').default ?? require('write-excel-file/node')
+// write-excel-file's own zip library, to rewrite one file inside an .xlsx.
+const { unzipSync, zipSync } = createRequire(require.resolve('write-excel-file/node'))('fflate')
 const out = fileURLToPath(new URL('../fixtures/', import.meta.url))
 mkdirSync(out, { recursive: true })
 
@@ -105,4 +111,52 @@ async function summaryFile(color) {
   await writeXlsxFile(rows, { sheet: 'ריכוז התנהגות' }).toFile(`${out}summary-${color}.xlsx`)
 }
 for (const color of ['green', 'yellow', 'red']) await summaryFile(color)
-console.log('fixtures: green.xlsx yellow.xlsx red.xlsx summary-{green,yellow,red}.xlsx')
+
+// The other version of "ריכוז התנהגות": no title (the header is the first
+// row, so the color is only in the cells), every subject of the class in
+// alphabetical order, also those no one was marked in today, and English in
+// two groups (two teachers) at the same time: group 1 (students 0-5) had two
+// lessons, group 2 (students 6-12) one. The day really was: לשון in lesson 1,
+// English in 2-3 (group 2 only in 2), sport in 4. The sheet has no name, as
+// in the real files.
+const ALPHA = ['אנגלית - מורה א', 'אנגלית - מורה ה', 'היסטוריה - מורה ו', 'ספורט - מורה ב', 'לשון - מורה ג', 'מתמטיקה - מורה ד']
+/** [green, yellow, red] for student i in subject k; student 13 missed the day. */
+function alphaCounts(i, k) {
+  if (i === 13) return [0, 0, 0]
+  if (k === 0) {
+    if (i > 5) return [0, 0, 0]
+    if (i === 0) return [1, 1, 0]
+    if (i === 4) return [1, 0, 0] // missed one of the two lessons
+    return [2, 0, 0]
+  }
+  if (k === 1) {
+    if (i <= 5) return [0, 0, 0]
+    return i === 7 ? [0, 0, 1] : [1, 0, 0]
+  }
+  if (k === 3) return i === 2 ? [0, 1, 0] : [1, 0, 0]
+  if (k === 4) return i === 9 ? [0, 0, 1] : [1, 0, 0]
+  return [0, 0, 0] // history and maths: not today
+}
+
+async function subjectsFile(color) {
+  const c = ['green', 'yellow', 'red'].indexOf(color)
+  const rows = [
+    [s("מס'"), s('שם התלמיד'), s('שכבה'), s('כיתה'), ...ALPHA.map(s)],
+    ...STUDENTS.map(([, full], i) => [
+      s(i + 1), s(full), s('ח'), s('1'),
+      ...ALPHA.map((_, k) => {
+        const n = alphaCounts(i, k)[c]
+        return n > 0 ? s(`${SUMMARY_WORD[color]}: ${n}`) : null
+      }),
+    ]),
+  ]
+  const file = `${out}subjects-${color}.xlsx`
+  await writeXlsxFile(rows, { sheet: 'x' }).toFile(file)
+  const parts = unzipSync(readFileSync(file))
+  const book = new TextDecoder().decode(parts['xl/workbook.xml'])
+  if (!book.includes('name="x"')) throw new Error('the sheet name is not where expected')
+  parts['xl/workbook.xml'] = new TextEncoder().encode(book.replace('name="x"', 'name=""'))
+  writeFileSync(file, zipSync(parts))
+}
+for (const color of ['green', 'yellow', 'red']) await subjectsFile(color)
+console.log('fixtures: {,summary-,subjects-}{green,yellow,red}.xlsx')

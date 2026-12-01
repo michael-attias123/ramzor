@@ -28,7 +28,11 @@ export interface ParsedMark {
 /** One Excel export: a single color for one class and week. */
 export interface ParsedFile {
   className: string
-  color: Color
+  /**
+   * The file's color. Null only for a per-subject export with no title whose
+   * cells don't tell (no marks, or marks of more than one color).
+   */
+  color: Color | null
   startsOn: string
   endsOn: string
   students: ParsedStudent[]
@@ -47,8 +51,8 @@ export interface ParsedFile {
    * lessons each subject was (lib: import/subjects.ts).
    */
   dateless?: boolean
-  /** The subject columns, in order (the one next to the names first), with each student's count. */
-  subjects?: { name: string; counts: Record<string, number> }[]
+  /** The subject columns, in the file's order, with each student's count per color. */
+  subjects?: SubjectCounts[]
 }
 
 /** One subject of a dateless upload: each student's count per color. */
@@ -71,4 +75,16 @@ export interface ParsedWeek {
   dateless?: { suggestedDay: string; subjects: SubjectCounts[] }
   /** Days this upload covers even if they have no marks (a picked day): their old file marks go. */
   coverDays?: string[]
+  /**
+   * Lessons a student wasn't part of: another group's lesson, when parallel
+   * groups differ in length. Not absences (lib/absence.ts).
+   */
+  otherGroups?: OtherGroupLesson[]
+}
+
+export interface OtherGroupLesson {
+  nationalId: string | null
+  fullName: string
+  day: string
+  lesson: number
 }

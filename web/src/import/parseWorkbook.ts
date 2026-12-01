@@ -1,5 +1,5 @@
 import { addDays, todayISO, weekday } from '@/lib/dates'
-import { COLOR_LABEL, studentKey, type Color, type ParsedFile, type ParsedMark, type ParsedStudent } from './types'
+import { COLOR_LABEL, studentKey, type Color, type ParsedFile, type ParsedMark, type ParsedStudent, type SubjectCounts } from './types'
 
 /** Every error a teacher can see is one plain Hebrew sentence. */
 export class ImportError extends Error {
@@ -75,7 +75,7 @@ export function parseWorkbook(rows: unknown[][]): ParsedFile {
   const title = text(rows[0]?.[0])
   const match = title.match(TITLE)
   if (!match) {
-    if (SUMMARY_TITLE.test(title)) return parseSummary(rows, title)
+    if (SUMMARY_TITLE.test(title) || summaryHeaderAt(rows) >= 0) return parseSummary(rows, title)
     throw new ImportError(NOT_A_RAMZOR_FILE)
   }
   const [, className, colorLabel, from, to] = match
@@ -150,24 +150,36 @@ const SUMMARY_COLOR: [RegExp, Color][] = [
   // "אדומה": a plain מ, not the final ם.
   [/אדו?[םמ]/, 'red'],
 ]
-// A cell: "ירוק: 2", or just the number.
-const SUMMARY_CELL = /^(?:(ירוק|צהוב|אדום)\s*:\s*)?(\d{1,2})$/
+// A cell: "ירוק: 2", or just the number (the title's color). One cell may hold several: "ירוק: 1, אדום: 1".
+const SUMMARY_PART = /^(?:(ירוק|צהוב|אדום)\s*:?\s*)?(\d{1,2})$/
+const colorOf = (word: string) => SUMMARY_COLOR.find(([re]) => re.test(word))?.[1]
+
+/** The header row of a per-subject export (names and class, no ID column), or -1. */
+function summaryHeaderAt(rows: unknown[][]): number {
+  return rows.slice(0, 6).findIndex((row) => {
+    const cells = (row ?? []).map(text)
+    return cells.includes('שם התלמיד') && cells.includes('כיתה') && !cells.includes('ת.ז')
+  })
+}
 
 /**
- * "ריכוז התנהגות לתלמיד": one color, one column per subject ("אנגלית - the
- * teachers"), and in each cell how many marks of that color the student got
- * in it, e.g. "ירוק: 2". No dates, no ID numbers and no lesson numbers: the
- * file covers one day, the teacher picks which (today by default), and which
- * lessons each subject was, in the upload preview (import/subjects.ts).
+ * "ריכוז התנהגות לתלמיד": one column per subject ("אנגלית - the teachers"),
+ * and in each cell how many marks the student got in it, e.g. "ירוק: 2". No
+ * dates, no ID numbers and no lesson numbers: the file covers one day, the
+ * teacher picks which (today by default), and which lessons each subject was,
+ * in the upload preview (import/subjects.ts).
+ *
+ * Two versions: with a title naming the color ("... הקבוצה הירוקה") and the
+ * header under it; or with no title, the header in the first row and the
+ * color only in the cells. The subjects may come in lesson order or in
+ * alphabetical order; the lesson plan sorts that out.
  */
 function parseSummary(rows: unknown[][], title: string): ParsedFile {
-  const color = SUMMARY_COLOR.find(([re]) => re.test(title.replace(SUMMARY_TITLE, '')))?.[1]
-  if (!color) throw new ImportError(NOT_A_RAMZOR_FILE)
+  const titled = SUMMARY_TITLE.test(title)
+  const titleColor = titled ? colorOf(title.replace(SUMMARY_TITLE, '')) : undefined
+  if (titled && !titleColor) throw new ImportError(NOT_A_RAMZOR_FILE)
 
-  const headerIndex = rows.findIndex((row) => {
-    const cells = (row ?? []).map(text)
-    return cells.includes('שם התלמיד') && cells.includes('כיתה')
-  })
+  const headerIndex = summaryHeaderAt(rows)
   if (headerIndex < 0) throw new ImportError(NOT_A_RAMZOR_FILE)
   const header = rows[headerIndex].map(text)
   const nameCol = header.indexOf('שם התלמיד')
@@ -178,9 +190,10 @@ function parseSummary(rows: unknown[][], title: string): ParsedFile {
   const subjectCols = header.map((h, i) => ({ h, i })).filter(({ h, i }) => i >= firstSubject && h)
   if (subjectCols.length === 0) throw new ImportError(NOT_A_RAMZOR_FILE)
 
-  const subjects = subjectCols.map(({ h }) => ({ name: h.replace(/\s+/g, ' '), counts: {} as Record<string, number> }))
+  const subjects: SubjectCounts[] = subjectCols.map(({ h }) => ({ name: h.replace(/\s+/g, ' '), counts: {} }))
   const students: ParsedStudent[] = []
   const seen = new Set<string>()
+  const colors = new Set<Color>()
   let className = ''
   for (const row of rows.slice(headerIndex + 1)) {
     const fullName = tidyName(text(row?.[nameCol]))
@@ -189,14 +202,22 @@ function parseSummary(rows: unknown[][], title: string): ParsedFile {
     seen.add(fullName)
     students.push({ nationalId: null, fullName })
     if (!className) className = `${gradeCol >= 0 ? text(row[gradeCol]) : ''}${text(row[classCol])}`.replace(/\s/g, '')
+    const key = studentKey({ nationalId: null, fullName })
     subjectCols.forEach(({ i }, k) => {
       const cell = text(row[i])
       if (!cell) return
-      const m = cell.match(SUMMARY_CELL)
-      if (!m || (m[1] && SUMMARY_COLOR.find(([re]) => re.test(m[1]))?.[1] !== color)) throw new ImportError(NOT_A_RAMZOR_FILE)
-      const n = Number(m[2])
-      if (n > 12) throw new ImportError(NOT_A_RAMZOR_FILE)
-      if (n > 0) subjects[k].counts[studentKey({ nationalId: null, fullName })] = n
+      for (const part of cell.split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean)) {
+        const m = part.match(SUMMARY_PART)
+        const color = m && (m[1] ? colorOf(m[1]) : titleColor)
+        // A cell of another color than the title's is not this file.
+        if (!m || !color || (titleColor && color !== titleColor)) throw new ImportError(NOT_A_RAMZOR_FILE)
+        const n = Number(m[2])
+        if (n > 12) throw new ImportError(NOT_A_RAMZOR_FILE)
+        if (n === 0) continue
+        colors.add(color)
+        const counts = (subjects[k].counts[key] ??= {})
+        counts[color] = (counts[color] ?? 0) + n
+      }
     })
   }
   if (students.length === 0) throw new ImportError('בקובץ הזה אין תלמידים')
@@ -207,7 +228,7 @@ function parseSummary(rows: unknown[][], title: string): ParsedFile {
   const startsOn = addDays(day, -weekday(day))
   return {
     className,
-    color,
+    color: titleColor ?? (colors.size === 1 ? [...colors][0] : null),
     startsOn,
     endsOn: addDays(startsOn, 6),
     students,

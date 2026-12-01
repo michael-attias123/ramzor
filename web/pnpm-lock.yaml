@@ -4,6 +4,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  read-excel-file@9.3.20:
+    hash: 5bf6f581b497d054e4abb94813d9bc067b97353395daf33b3b16c7ed4393b303
+    path: patches/read-excel-file@9.3.20.patch
+
 importers:
 
   .:
@@ -49,7 +54,7 @@ importers:
         version: 7.18.7(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       read-excel-file:
         specifier: ^9.3.20
-        version: 9.3.20
+        version: 9.3.20(patch_hash=5bf6f581b497d054e4abb94813d9bc067b97353395daf33b3b16c7ed4393b303)
     devDependencies:
       '@eslint/js':
         specifier: ^9.39.5
@@ -2976,7 +2981,7 @@ snapshots:
 
   react@19.3.1: {}
 
-  read-excel-file@9.3.20:
+  read-excel-file@9.3.20(patch_hash=5bf6f581b497d054e4abb94813d9bc067b97353395daf33b3b16c7ed4393b303):
     dependencies:
       fflate: 0.8.3
       saxen: 11.2.0

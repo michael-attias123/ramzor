@@ -1,7 +1,7 @@
 // TypeScript port of import_week and set_mark (supabase/migrations/) for the
 // demo build. Keep the guards and behaviour in step with the SQL.
 import { addDays, weekStart } from '@/lib/dates'
-import { absences } from '@/lib/absence'
+import { absences, type OtherGroupRow } from '@/lib/absence'
 import { isClassTeacher } from './client'
 import { currentUserId, db, uuid } from './store'
 import { DEFAULT_SETTINGS } from './seed'
@@ -32,6 +32,7 @@ export function importWeek(args: Record<string, unknown>): string {
   const students = args.p_students as StudentIn[]
   const marks = args.p_marks as MarkIn[]
   const extraDays = (args.p_days ?? []) as string[]
+  const otherGroups = (args.p_other_groups ?? []) as { national_id: string | null; full_name?: string; day: string; lesson: number }[]
 
   if (!isClassTeacher(classId)) throw new PgError('not a teacher of this class', '42501')
   if (addDays(startsOn, 6) !== endsOn) throw new PgError('a week runs seven days', '22023')
@@ -54,6 +55,11 @@ export function importWeek(args: Record<string, unknown>): string {
       (m.day != null && (m.day < startsOn || m.day > endsOn)) ||
       !keys.has(keyOf(m))
     if (bad) throw new PgError('a mark is outside the week, of another color, or of an unknown student', '22023')
+  }
+  for (const g of otherGroups) {
+    if (!Number.isInteger(g.lesson) || g.lesson < 0 || g.lesson > 12 || !g.day || g.day < startsOn || g.day > endsOn || !keys.has(keyOf(g))) {
+      throw new PgError("another group's lesson is outside the week or of an unknown student", '22023')
+    }
   }
 
   const inClass = db.students.filter((r) => r.class_id === classId)
@@ -110,6 +116,18 @@ export function importWeek(args: Record<string, unknown>): string {
     if (seen.has(key) || appSlots.has(`${sid}|${m.day ?? null}|${m.lesson}`)) continue
     seen.add(key)
     db.marks.push({ week_id: weekId, class_id: classId, student_id: sid, color: m.color, day: m.day ?? null, lesson: m.lesson, source: 'file' })
+  }
+
+  // Another group's lessons: replaced for the covered days, like the marks.
+  for (const g of otherGroups) days.add(g.day)
+  db.other_group_lessons = db.other_group_lessons.filter((g) => !(g.week_id === weekId && days.has(g.day)))
+  const groupSeen = new Set<string>()
+  for (const g of otherGroups) {
+    const sid = studentId.get(keyOf(g))!
+    const key = `${sid}|${g.day}|${g.lesson}`
+    if (groupSeen.has(key)) continue
+    groupSeen.add(key)
+    db.other_group_lessons.push({ week_id: weekId, class_id: classId, student_id: sid, day: g.day, lesson: g.lesson })
   }
   return weekId
 }
@@ -188,7 +206,8 @@ export function studentAbsences(args: Record<string, unknown>): { day: string; l
   if (!isClassTeacher(classId)) return []
   const weeks = new Set(db.week_students.filter((r) => r.class_id === classId && r.student_id === studentId).map((r) => r.week_id))
   const marks = db.marks.filter((m) => m.class_id === classId && weeks.has(m.week_id))
-  const missed = absences(marks as { student_id: string; day: string | null; lesson: number; week_id: string }[])
+  const groups = db.other_group_lessons.filter((g) => g.class_id === classId && g.student_id === studentId)
+  const missed = absences(marks as { student_id: string; day: string | null; lesson: number; week_id: string }[], groups as OtherGroupRow[])
   const days = [...new Set(marks.flatMap((m) => (m.day ? [m.day as string] : [])))].sort()
   return days.map((day) => ({ day, lessons: missed.on(studentId, day).length })).filter((r) => r.lessons > 0)
 }

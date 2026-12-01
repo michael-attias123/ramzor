@@ -1,0 +1,2 @@
+patchedDependencies:
+  read-excel-file@9.3.20: patches/read-excel-file@9.3.20.patch

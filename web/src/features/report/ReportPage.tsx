@@ -25,7 +25,7 @@ const TEXT: Record<Color, string> = { red: 'text-red-text', yellow: 'text-yellow
 export function ReportPage() {
   const cls = useClass()
   const { weeks, list, week, index, select } = useSelectedWeek()
-  const { rows, weekMarks, loading, error } = useClassWeek(week?.id, undefined)
+  const { rows, weekMarks, otherGroups, loading, error } = useClassWeek(week?.id, undefined)
   const { day, setDay } = useView(week?.starts_on, weekMarks.map((m) => m.day))
   const rule = useDayRule()
   const { manual } = useDayColors(week?.id)
@@ -47,6 +47,7 @@ export function ReportPage() {
     day,
     students: rows.map((r) => ({ id: r.id, name: r.name })),
     marks: weekMarks,
+    otherGroups,
     colorOf: dayColorsOf(weekMarks, rule, manual),
   })
   const marked = report.totals.some((t) => t.marks > 0) || report.rows.some((r) => r.day?.manual)
