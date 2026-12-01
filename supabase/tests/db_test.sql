@@ -30,7 +30,7 @@ begin
     assert not has_table_privilege('anon', 'public.' || t.relname, 'select'), format('anon can read %s', t.relname);
     assert has_table_privilege('authenticated', 'public.' || t.relname, 'select'), format('no select grant on %s', t.relname);
   end loop;
-  assert not has_function_privilege('anon', 'public.import_week(uuid, date, date, text[], jsonb, jsonb, date[])', 'execute'),
+  assert not has_function_privilege('anon', 'public.import_week(uuid, date, date, text[], jsonb, jsonb, date[], jsonb)', 'execute'),
     'anon can execute import_week';
   assert not has_function_privilege('anon', 'public.is_class_teacher(uuid)', 'execute'),
     'anon can execute is_class_teacher';
