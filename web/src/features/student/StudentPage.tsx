@@ -30,7 +30,7 @@ export function StudentPage() {
   const { search } = useLocation()
   const ownMarks = history.data?.marks.filter((m) => m.week_id === week?.id) ?? []
   const { view, setView, day, setDay } = useView(week?.starts_on, ownMarks.map((m) => m.day))
-  const { weekMarks, missed } = useClassWeek(week?.id, undefined)
+  const { weekMarks, weekAbsent, missed } = useClassWeek(week?.id, undefined)
   const absenceHistory = useStudentAbsences(studentId)
   const dayRule = useDayRule()
   const { manual } = useDayColors(week?.id)
@@ -102,13 +102,14 @@ export function StudentPage() {
                   name: student.full_name,
                   day,
                   marks: thisWeek.filter((m) => m.day === day),
+                  absentRows: weekAbsent.filter((a) => a.student_id === student.id && a.day === day),
                   absent: absentOn(day),
                   held: missed.held(day),
                   dayColor: colorOf(student.id, day),
                 })}
               />
             )}
-            <DayLessons weekId={week.id} studentId={student.id} studentName={student.full_name} day={day} marks={thisWeek} canMark={day <= todayISO()} absent={absentOn(day)} />
+            <DayLessons weekId={week.id} studentId={student.id} studentName={student.full_name} day={day} marks={thisWeek} canMark={day <= todayISO()} absent={absentOn(day)} absentRows={weekAbsent.filter((a) => a.student_id === student.id)} />
           </div>
         </Section>
       ) : (

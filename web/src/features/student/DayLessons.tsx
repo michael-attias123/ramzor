@@ -6,8 +6,10 @@ import { ErrorNote } from '@/components/ui/Section'
 import { colorIn, slotKey, useDayColors, useDayRule, usePendingMarks, useSetDayColor, useSetMark } from '@/features/class/hooks'
 import { DayColorBadge } from '@/features/marks/DayColorBadge'
 import { MarkButtons } from '@/features/marks/MarkButtons'
+import type { AbsentRow, MarkDetailsRow } from '@/features/class/api'
+import { lessonDetails } from '@/lib/details'
 
-interface Mark {
+interface Mark extends MarkDetailsRow {
   color: Color
   day: string | null
   lesson: number
@@ -21,7 +23,7 @@ const SAVE_FAILED = 'השינוי לא נשמר. בדקו את החיבור ונ
  * sets it; choosing it again clears it. Saved at once. A lesson the class had
  * with no mark for the student says "חיסור".
  */
-export function DayLessons({ weekId, studentId, studentName, day, marks, canMark, absent = [] }: {
+export function DayLessons({ weekId, studentId, studentName, day, marks, canMark, absent = [], absentRows = [] }: {
   weekId: string
   studentId: string
   studentName: string
@@ -29,8 +31,10 @@ export function DayLessons({ weekId, studentId, studentName, day, marks, canMark
   marks: Mark[]
   /** False for a day still ahead. */
   canMark: boolean
-  /** Lessons the class had that day with no mark for this student (lib/absence.ts). */
+  /** Lessons the class had that day with no mark for this student, or an explicit absence (lib/absence.ts). */
   absent?: number[]
+  /** This student's explicit absences that day (the event-detail export), with their details. */
+  absentRows?: AbsentRow[]
 }) {
   const pending = usePendingMarks()
   const setMark = useSetMark()
@@ -56,7 +60,11 @@ export function DayLessons({ weekId, studentId, studentName, day, marks, canMark
   const own = manual.get(`${studentId}|${day}`) ?? null
 
   // Marking a missed lesson ends the absence; the tag goes as soon as it is tapped.
-  const missed = (lesson: number) => absent.includes(lesson) && valueOf(lesson) === null
+  // An explicit absence stays (a late student has a color too).
+  const explicit = new Set(absentRows.filter((a) => a.day === day).map((a) => a.lesson))
+  const missed = (lesson: number) => explicit.has(lesson) || (absent.includes(lesson) && valueOf(lesson) === null)
+  const detailsOf = (lesson: number) =>
+    lessonDetails([...today.filter((m) => m.lesson === lesson), ...absentRows.filter((a) => a.day === day && a.lesson === lesson)])
 
   const save = (lesson: number, color: Color | null) => {
     setError(null)
@@ -94,23 +102,26 @@ export function DayLessons({ weekId, studentId, studentName, day, marks, canMark
       )}
       <ul className="flex flex-col">
         {lessons.map((l) => (
-          <li key={l} className="flex items-center gap-3 border-b border-line py-2 last:border-b-0">
-            <span className="flex w-16 shrink-0 flex-col font-medium">
-              <span>
-                שיעור <span className="num">{l}</span>
+          <li key={l} className="flex flex-col gap-1 border-b border-line py-2 last:border-b-0">
+            <div className="flex items-center gap-3">
+              <span className="flex w-16 shrink-0 flex-col font-medium">
+                <span>
+                  שיעור <span className="num">{l}</span>
+                </span>
+                {missed(l) && <span className="text-[0.85rem] font-normal text-ink-2">חיסור</span>}
               </span>
-              {missed(l) && <span className="text-[0.85rem] font-normal text-ink-2">חיסור</span>}
-            </span>
-            {canMark ? (
-              <MarkButtons
-                value={valueOf(l)}
-                onChange={(c) => save(l, c)}
-                label={`${studentName}, שיעור ${l}${missed(l) ? ', חיסור' : ''}`}
-                className="flex-1 sm:max-w-80"
-              />
-            ) : (
-              <span className="text-ink-3">–</span>
-            )}
+              {canMark ? (
+                <MarkButtons
+                  value={valueOf(l)}
+                  onChange={(c) => save(l, c)}
+                  label={`${studentName}, שיעור ${l}${missed(l) ? ', חיסור' : ''}`}
+                  className="flex-1 sm:max-w-80"
+                />
+              ) : (
+                <span className="text-ink-3">–</span>
+              )}
+            </div>
+            {detailsOf(l) && <p className="ps-[4.75rem] text-[0.95rem] text-ink-2">{detailsOf(l)}</p>}
           </li>
         ))}
       </ul>

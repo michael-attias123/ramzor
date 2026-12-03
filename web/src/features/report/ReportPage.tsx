@@ -25,7 +25,7 @@ const TEXT: Record<Color, string> = { red: 'text-red-text', yellow: 'text-yellow
 export function ReportPage() {
   const cls = useClass()
   const { weeks, list, week, index, select } = useSelectedWeek()
-  const { rows, weekMarks, otherGroups, loading, error } = useClassWeek(week?.id, undefined)
+  const { rows, weekMarks, weekAbsent, otherGroups, loading, error } = useClassWeek(week?.id, undefined)
   const { day, setDay } = useView(week?.starts_on, weekMarks.map((m) => m.day))
   const rule = useDayRule()
   const { manual } = useDayColors(week?.id)
@@ -48,6 +48,7 @@ export function ReportPage() {
     students: rows.map((r) => ({ id: r.id, name: r.name })),
     marks: weekMarks,
     otherGroups,
+    absent: weekAbsent,
     colorOf: dayColorsOf(weekMarks, rule, manual),
   })
   const marked = report.totals.some((t) => t.marks > 0) || report.rows.some((r) => r.day?.manual)
@@ -114,10 +115,15 @@ function ReportTable({ report }: { report: DayReport }) {
         <thead>
           <tr>
             <th scope="col" className={cn(th, 'sticky start-0 z-10 text-start')}>תלמיד</th>
-            {report.lessons.map((l) => (
+            {report.lessons.map((l, i) => (
               <th key={l} scope="col" className={th}>
                 <span className="sr-only">שיעור </span>
                 <span className="num">{l}</span>
+                {report.subjects[i] && (
+                  <span className="block max-w-24 truncate text-[0.8rem] font-normal" title={report.subjects[i]!}>
+                    {report.subjects[i]}
+                  </span>
+                )}
               </th>
             ))}
             <th scope="col" className={th}>צבע היום</th>
@@ -179,6 +185,18 @@ function ReportTable({ report }: { report: DayReport }) {
           </tr>
         </tfoot>
       </table>
+      {report.notes.length > 0 && (
+        <div className="border-t border-line px-4 py-3">
+          <p className="font-semibold">הערות המורים</p>
+          <ul className="mt-1 flex flex-col gap-1 text-ink-2">
+            {report.notes.map((n) => (
+              <li key={`${n.name}|${n.lesson}|${n.note}`}>
+                <span className="font-medium text-ink">{n.name}</span>, שיעור <span className="num">{n.lesson}</span>: {n.note}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   )
 }

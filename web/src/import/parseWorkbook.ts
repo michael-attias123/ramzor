@@ -1,5 +1,5 @@
 import { addDays, todayISO, weekday } from '@/lib/dates'
-import { COLOR_LABEL, studentKey, type Color, type ParsedFile, type ParsedMark, type ParsedStudent, type SubjectCounts } from './types'
+import { COLOR_LABEL, studentKey, type Color, type MarkKind, type ParsedFile, type ParsedMark, type ParsedStudent, type SubjectCounts } from './types'
 
 /** Every error a teacher can see is one plain Hebrew sentence. */
 export class ImportError extends Error {
@@ -64,7 +64,8 @@ export const tidyName = (name: string) => name.normalize('NFC').replace(/\s+/g, 
 /**
  * Reads one export (the first sheet, as rows of cells) into a typed file:
  * the weekly table ("טבלת התנהגות שבועית"), or the per-subject summary
- * ("ריכוז התנהגות לתלמיד", parseSummary).
+ * ("ריכוז התנהגות לתלמיד", parseSummary), or the event detail ("פירוט אירועי
+ * התנהגות", parseEvents).
  *
  * Weekly: for each day a "DD/MM/YYYY (א׳)" header, followed by that day's
  * lesson columns, so every mark has its day. Daily, or any file whose lesson
@@ -73,6 +74,7 @@ export const tidyName = (name: string) => name.normalize('NFC').replace(/\s+/g, 
  */
 export function parseWorkbook(rows: unknown[][]): ParsedFile {
   const title = text(rows[0]?.[0])
+  if (EVENTS_TITLE.test(title) || eventsHeaderAt(rows) >= 0) return parseEvents(rows, title)
   const match = title.match(TITLE)
   if (!match) {
     if (SUMMARY_TITLE.test(title) || summaryHeaderAt(rows) >= 0) return parseSummary(rows, title)
@@ -238,4 +240,110 @@ function parseSummary(rows: unknown[][], title: string): ParsedFile {
     dateless: true,
     subjects,
   }
+}
+
+// "יא2 - 01/12/2026 - 01/12/2026 -פירוט אירועי התנהגות" (no space before פירוט in the real files).
+const EVENTS_TITLE = /פירוט\s*אירועי\s*התנהגות\s*$/
+const EVENTS_CLASS = new RegExp(`^\\s*(.+?)${DASH}\\d{1,2}/\\d{1,2}/\\d{4}${DASH}\\d{1,2}/\\d{1,2}/\\d{4}${DASH}פירוט`)
+const EVENT_KIND: Record<string, MarkKind> = { ירוק: 'green', צהוב: 'yellow', אדום: 'red', חיסור: 'absent' }
+/** "No justification" as the export writes it. */
+const NO_JUSTIFICATION = 'ללא הערות'
+
+/** The header row of an event-detail export, or -1. */
+function eventsHeaderAt(rows: unknown[][]): number {
+  return rows.slice(0, 6).findIndex((row) => {
+    const cells = (row ?? []).map(text)
+    return cells.includes('סוג האירוע') && cells.includes('מספר שיעור') && cells.includes('תאריך')
+  })
+}
+
+/**
+ * "פירוט אירועי התנהגות": one row per event (a student, a date, a lesson, and
+ * the event type), with the subject, the teacher and a free-text note. The
+ * range may span months, so each row keeps its own date and the marks fall
+ * into their own weeks. Only the four traffic-light types are read (ירוק,
+ * צהוב, אדום, and חיסור as an explicit absence); the rest are counted and
+ * left out.
+ */
+function parseEvents(rows: unknown[][], title: string): ParsedFile {
+  const headerIndex = eventsHeaderAt(rows)
+  if (headerIndex < 0) throw new ImportError(NOT_A_RAMZOR_FILE)
+  const header = rows[headerIndex].map(text)
+  const col = (name: string) => header.indexOf(name)
+  const c = {
+    id: col('ת.ז'), name: col('שם התלמיד'), grade: col('שכבה'), cls: col('כיתה'), teacher: col('שם המורה'),
+    subject: col('מקצוע'), date: col('תאריך'), lesson: col('מספר שיעור'), topic: col('נושא השיעור'),
+    kind: col('סוג האירוע'), justification: col('הצדקה'), note: col('הערה מילולית'),
+  }
+  if (c.id < 0 || c.name < 0 || c.date < 0 || c.lesson < 0 || c.kind < 0) throw new ImportError(NOT_A_RAMZOR_FILE)
+
+  let className = title.match(EVENTS_CLASS)?.[1]?.trim() ?? ''
+  const students: ParsedStudent[] = []
+  const seen = new Set<string>()
+  const marks: ParsedMark[] = []
+  const ignored = new Map<string, number>()
+  const optional = (row: unknown[], i: number) => (i >= 0 ? text(row[i]) || undefined : undefined)
+
+  for (const row of rows.slice(headerIndex + 1)) {
+    // The data ends at a row with nothing in its first column.
+    if (!row || !text(row[0])) break
+    const nationalId = normalizeNationalId(row[c.id])
+    const fullName = tidyName(text(row[c.name]))
+    if (!nationalId || !fullName) throw new ImportError(NOT_A_RAMZOR_FILE)
+    if (!className) className = `${c.grade >= 0 ? text(row[c.grade]) : ''}${c.cls >= 0 ? text(row[c.cls]) : ''}`.replace(/\s/g, '')
+    if (!seen.has(nationalId)) {
+      seen.add(nationalId)
+      students.push({ nationalId, fullName })
+    }
+    const label = text(row[c.kind])
+    const kind = EVENT_KIND[label]
+    if (!kind) {
+      if (label) ignored.set(label, (ignored.get(label) ?? 0) + 1)
+      continue
+    }
+    const lesson = lessonNumber(text(row[c.lesson]))
+    if (lesson === null) throw new ImportError(NOT_A_RAMZOR_FILE)
+    const justification = optional(row, c.justification)
+    marks.push({
+      nationalId,
+      color: kind,
+      day: toISO(text(row[c.date])),
+      lesson,
+      subject: optional(row, c.subject),
+      teacher: optional(row, c.teacher),
+      topic: optional(row, c.topic),
+      justification: justification === NO_JUSTIFICATION ? undefined : justification,
+      note: optional(row, c.note),
+    })
+  }
+  if (students.length === 0) throw new ImportError('בקובץ הזה אין תלמידים')
+  if (!className) throw new ImportError(NOT_A_RAMZOR_FILE)
+  if (marks.length === 0) throw new ImportError('בקובץ הזה אין סימונים של רמזור או חיסורים')
+
+  const days = marks.map((m) => m.day!).sort()
+  const startsOn = addDays(days[0], -weekday(days[0]))
+  const last = days[days.length - 1]
+  return {
+    className,
+    color: null,
+    startsOn,
+    endsOn: addDays(last, 6 - weekday(last)),
+    students,
+    marks,
+    undated: false,
+    suggestedDay: null,
+    events: true,
+    ignored: [...ignored].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count),
+  }
+}
+
+/** "31 אירועי 'חיזוק חיובי' ו־28 אחרים לא נקלטו, כי הם לא חלק מהרמזור" */
+export function ignoredNote(ignored: { label: string; count: number }[]): string | null {
+  if (ignored.length === 0) return null
+  const [top, ...rest] = ignored
+  const others = rest.reduce((n, r) => n + r.count, 0)
+  const first = top.count === 1 ? `אירוע '${top.label}' אחד` : `${top.count} אירועי '${top.label}'`
+  const tail = others === 0 ? '' : others === 1 ? ' ועוד אחד' : ` ו־${others} אחרים`
+  const verb = top.count + others === 1 ? 'לא נקלט, כי הוא לא חלק מהרמזור' : 'לא נקלטו, כי הם לא חלק מהרמזור'
+  return `${first}${tail} ${verb}`
 }

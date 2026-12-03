@@ -1,5 +1,5 @@
 import { db, setSignedIn } from './store'
-import { addClassTeacher, adminListUsers, importWeek, isAdmin, setDayColor, setMark } from './rpc'
+import { addClassTeacher, adminListUsers, applyImport, deleteDay, importWeek, isAdmin, matchStudents, setDayColor, setMark, undoBatch } from './rpc'
 import { demoClient } from './client'
 import { DEMO_CLASS, createEmptyClass } from './seed'
 
@@ -206,3 +206,61 @@ describe('demo managers', () => {
 })
 
 const DEMO_CLASS_NAME = () => db.classes.find((c) => c.id === DEMO_CLASS)!.name
+
+describe('demo apply_import, delete_day and undo_batch', () => {
+  beforeEach(() => setSignedIn(true))
+  const NOA = { national_id: '918273645', full_name: 'דמו נועה' }
+  const base = (over: Record<string, unknown> = {}) => ({
+    p_class_id: DEMO_CLASS,
+    p_students: [NOA],
+    p_weeks: ['2027-03-07'],
+    p_add: [] as Record<string, unknown>[],
+    ...over,
+  })
+  const mine = () => db.marks.filter((m) => m.day >= '2027-03-07' && m.day <= '2027-03-13')
+
+  it('adds, replaces and removes only what is listed, and refuses stale expectations', () => {
+    applyImport(base({
+      p_add: [
+        { national_id: NOA.national_id, color: 'absent', day: '2027-03-08', lesson: 1 },
+        { national_id: NOA.national_id, color: 'yellow', day: '2027-03-08', lesson: 1, note: 'איחור' },
+        { national_id: NOA.national_id, color: 'green', day: '2027-03-08', lesson: 2 },
+      ],
+    }))
+    expect(mine()).toHaveLength(3)
+    const green = mine().find((m) => m.color === 'green')!
+    const before = structuredClone(db.marks)
+    expect(() => applyImport(base({ p_remove: [{ id: green.id, expect: 'red' }] }))).toThrow(expect.objectContaining({ code: '40001' }))
+    expect(db.marks).toEqual(before)
+    // A taken lesson: 40001.
+    expect(() => applyImport(base({ p_add: [{ national_id: NOA.national_id, color: 'red', day: '2027-03-08', lesson: 2 }] }))).toThrow(
+      expect.objectContaining({ code: '40001' }),
+    )
+    applyImport(base({ p_replace: [{ id: green.id, expect: 'green', color: 'red' }] }))
+    expect(mine().map((m) => m.color).sort()).toEqual(['absent', 'red', 'yellow'])
+  })
+
+  it('deletes a day and undoes it exactly; only the latest batch can be undone', () => {
+    applyImport(base({ p_add: [{ national_id: NOA.national_id, color: 'red', day: '2027-03-09', lesson: 3 }] }))
+    const first = db.mark_batches.at(-1)!.id
+    const before = structuredClone(db.marks.filter((m) => m.day === '2027-03-09'))
+    const res = deleteDay({ p_class_id: DEMO_CLASS, p_day: '2027-03-09' })
+    expect(res).toMatchObject({ marks: 1, students: 1, red: 1 })
+    expect(db.marks.filter((m) => m.day === '2027-03-09')).toEqual([])
+    expect(() => undoBatch({ p_batch_id: first })).toThrow(expect.objectContaining({ code: '40001' }))
+    undoBatch({ p_batch_id: res.batch_id })
+    expect(db.marks.filter((m) => m.day === '2027-03-09')).toEqual(before)
+  })
+
+  it('matches students without handing out IDs', () => {
+    const rows = matchStudents({ p_class_id: DEMO_CLASS, p_students: [NOA, { national_id: null, full_name: 'אין כזה' }] })
+    expect(rows).toEqual([{ idx: 0, student_id: expect.any(String), full_name: NOA.full_name }])
+    expect(JSON.stringify(rows)).not.toContain(NOA.national_id)
+  })
+
+  it('refuses another class', () => {
+    setSignedIn(false)
+    expect(() => applyImport(base())).toThrow(expect.objectContaining({ code: '42501' }))
+    expect(() => deleteDay({ p_class_id: DEMO_CLASS, p_day: '2027-03-09' })).toThrow(expect.objectContaining({ code: '42501' }))
+  })
+})

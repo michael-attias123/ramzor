@@ -1,6 +1,6 @@
 import { useDeferredValue, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowDown, ArrowUp, FileUp, PencilLine, Search, Table2, UserX, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, FileUp, PencilLine, Search, Table2, Trash2, UserX, X } from 'lucide-react'
 import { STATUS_ORDER, countMarks, emptyCounts, type Counts, type Status } from '@/lib/status'
 import { cn } from '@/lib/cn'
 import { toISO, todayISO } from '@/lib/dates'
@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/Button'
 import { useClassWeek, useDayColors, useDayRule, useSelectedWeek, useView, type StudentWeek } from './hooks'
 import { dayColorsOf, type DayColor } from '@/lib/dayColor'
 import { DayColorBadge } from '@/features/marks/DayColorBadge'
-import type { MarkRow } from './api'
+import type { AbsentRow, MarkRow } from './api'
 import { DayTabs } from '@/features/marks/DayTabs'
 import { ViewToggle } from '@/features/marks/ViewToggle'
 import { SummaryCards } from './SummaryCards'
@@ -20,18 +20,20 @@ import { WeekSwitcher } from './WeekSwitcher'
 import { ShareDayButton } from '@/features/share/ShareDayButton'
 import { dayCard } from '@/lib/dayCard'
 import { useClass } from '@/app/ClassContext'
+import { DeleteDaySheet } from './DeleteDaySheet'
 
 const collator = new Intl.Collator('he')
 const uploadedOn = { format: (d: Date) => dayMonth(toISO(d)) }
 
 export function ClassPage() {
   const { weeks, list, week, previous, index, select } = useSelectedWeek()
-  const { rows, weekMarks, missed, previousCounts, loading, error } = useClassWeek(week?.id, previous?.id)
+  const { rows, weekMarks, weekAbsent, missed, previousCounts, loading, error } = useClassWeek(week?.id, previous?.id)
   const { view, setView, day, setDay } = useView(week?.starts_on, weekMarks.map((m) => m.day))
   const dayRule = useDayRule()
   const { manual } = useDayColors(week?.id)
   const [filter, setFilter] = useState<Status | null>(null)
   const [query, setQuery] = useState('')
+  const [deleting, setDeleting] = useState(false)
   const q = useDeferredValue(query.trim())
 
   if (weeks.isPending) return <p className="text-ink-2">טוען…</p>
@@ -43,6 +45,8 @@ export function ClassPage() {
 
   // The daily view: each student's marks on the chosen day, and how many students got each color.
   const dayMarks = weekMarks.filter((m) => m.day === day)
+  // Everything a day delete would remove: its colors and its explicit absences.
+  const dayRows = [...dayMarks, ...weekAbsent.filter((a) => a.day === day).map((a) => ({ ...a, color: 'absent' as const }))]
   const dayCounts = countMarks(dayMarks)
   const onDay = (id: string) => dayCounts.get(id) ?? emptyCounts()
   const withColor = { red: 0, yellow: 0, green: 0 }
@@ -71,7 +75,7 @@ export function ClassPage() {
             startsOn={week.starts_on}
             value={day}
             onChange={(d) => { setFilter(null); setDay(d) }}
-            marked={new Set(weekMarks.flatMap((m) => (m.day ? [m.day] : [])))}
+            marked={new Set([...weekMarks, ...weekAbsent].flatMap((m) => (m.day ? [m.day] : [])))}
           />
           <div className="flex flex-wrap gap-2">
             {day <= todayISO() && (
@@ -84,7 +88,18 @@ export function ClassPage() {
               <Table2 size={18} aria-hidden />
               דוח יומי להורדה
             </Link>
+            {dayRows.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setDeleting(true)}
+                className="ms-auto inline-flex min-h-11 items-center gap-2 rounded-lg px-3 font-medium text-ink-2 hover:bg-sunk hover:text-red-text"
+              >
+                <Trash2 size={18} aria-hidden />
+                מחיקת היום
+              </button>
+            )}
           </div>
+          {deleting && <DeleteDaySheet day={day} rows={dayRows} onClose={() => setDeleting(false)} />}
         </div>
       )}
       {error ? (
@@ -153,6 +168,7 @@ export function ClassPage() {
                         row={r}
                         marks={dayMarks.filter((m) => m.student_id === r.id)}
                         absent={missed.on(r.id, day)}
+                        absentRows={weekAbsent.filter((a) => a.student_id === r.id && a.day === day)}
                         held={missed.held(day)}
                         day={day}
                         color={colorOf(r.id, day)}
@@ -255,9 +271,11 @@ function byDay(onDay: (id: string) => Counts) {
 const CHIP_TONE = { red: 'bg-red-tint text-red-text', yellow: 'bg-yellow-tint text-yellow-text', green: 'bg-green-tint text-green-text' } as const
 
 /** A student on one day: the name, and one chip per marked lesson (shape and lesson number). */
-function DayRow({ row, marks, absent, held, day, color, search }: {
+function DayRow({ row, marks, absent, absentRows, held, day, color, search }: {
   row: StudentWeek
   marks: MarkRow[]
+  /** Explicit absences that day (the event-detail export), for their notes in the shared image. */
+  absentRows: AbsentRow[]
   /** Lessons the class had with no mark for this student; held: every lesson the class had. */
   absent: number[]
   held: number[]
@@ -307,7 +325,7 @@ function DayRow({ row, marks, absent, held, day, color, search }: {
       <ShareDayButton
         icon
         className="me-1.5"
-        card={dayCard({ className: cls.name, name: row.name, day, marks, absent, held, dayColor: color })}
+        card={dayCard({ className: cls.name, name: row.name, day, marks, absentRows, absent, held, dayColor: color })}
       />
     </li>
   )

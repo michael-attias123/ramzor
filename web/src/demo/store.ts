@@ -28,7 +28,29 @@ export function write(key: string, value: string | null) {
   }
 }
 
+/** Tables and columns added since a copy was saved, as a migration would. */
+function normalize(db: Db): Db {
+  db.mark_batches ??= []
+  db.mark_batch_rows ??= []
+  // Marks have a numeric id (the upload review and undo name rows by it) and a source.
+  let next = Math.max(0, ...db.marks.map((m) => (typeof m.id === 'number' ? m.id : 0))) + 1
+  for (const m of db.marks) {
+    if (typeof m.id !== 'number') m.id = next++
+    m.source ??= 'file'
+  }
+  return db
+}
+
+/** The next id of a table with an identity column. */
+export function nextId(table: string): number {
+  return Math.max(0, ...(db[table] ?? []).map((r) => (typeof r.id === 'number' ? r.id : 0))) + 1
+}
+
 function load(): Db {
+  return normalize(loadRaw())
+}
+
+function loadRaw(): Db {
   const saved = read(DB_KEY)
   if (saved) {
     try {

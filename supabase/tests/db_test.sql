@@ -649,4 +649,161 @@ end;
 $$;
 reset role;
 
+-- Safe imports: apply_import, delete_day, undo_batch -----------------------------
+do $$
+begin
+  assert not has_function_privilege('anon', 'public.apply_import(uuid, jsonb, date[], jsonb, jsonb, jsonb, jsonb, jsonb, date[], jsonb)', 'execute'),
+    'anon can execute apply_import';
+  assert not has_function_privilege('anon', 'public.delete_day(uuid, date)', 'execute'), 'anon can execute delete_day';
+  assert not has_function_privilege('anon', 'public.undo_batch(bigint)', 'execute'), 'anon can execute undo_batch';
+  assert not has_function_privilege('anon', 'public.match_students(uuid, jsonb)', 'execute'), 'anon can execute match_students';
+  assert has_function_privilege('authenticated', 'public.apply_import(uuid, jsonb, date[], jsonb, jsonb, jsonb, jsonb, jsonb, date[], jsonb)', 'execute'),
+    'teachers can''t execute apply_import';
+  assert not has_table_privilege('anon', 'public.mark_batches', 'select'), 'anon can read mark_batches';
+end;
+$$;
+
+set role authenticated;
+select public.test_login('00000000-0000-0000-0000-00000000000a');
+-- An event-detail upload over two weeks: an absence and a yellow in one lesson.
+select public.apply_import(
+  '00000000-0000-0000-0000-0000000000a1',
+  '[{"national_id": "616161616", "full_name": "שחר אור"}, {"national_id": "727272727", "full_name": "טל ים"}]',
+  array['2027-02-07', '2027-02-14']::date[],
+  '[{"national_id": "616161616", "color": "absent", "day": "2027-02-08", "lesson": 1, "subject": "אנגלית"},
+    {"national_id": "616161616", "color": "yellow", "day": "2027-02-08", "lesson": 1, "note": "איחור"},
+    {"national_id": "727272727", "color": "red", "day": "2027-02-08", "lesson": 1},
+    {"national_id": "727272727", "color": "green", "day": "2027-02-08", "lesson": 2},
+    {"national_id": "727272727", "color": "green", "day": "2027-02-15", "lesson": 3}]'
+) as batch1 \gset
+select id as shahar from public.students where national_id = '616161616' \gset
+select id as tal from public.students where national_id = '727272727' \gset
+select set_config('test.shahar', :'shahar', false), set_config('test.tal', :'tal', false), set_config('test.batch1', :'batch1', false);
+do $$
+declare
+  v_shahar uuid := current_setting('test.shahar')::uuid;
+  v_red bigint;
+  v_green bigint;
+begin
+  assert (select count(*) from public.marks where student_id in (v_shahar, current_setting('test.tal')::uuid)) = 5, 'apply_import: not every row added';
+  assert (select count(*) from public.weeks where starts_on in ('2027-02-07', '2027-02-14')) = 2, 'apply_import: weeks not created';
+  assert (select note from public.marks where student_id = v_shahar and color = 'yellow') = 'איחור', 'details not saved';
+  -- The explicit absence counts, once, though Shahar also has a color there.
+  assert (select lessons from public.student_absences('00000000-0000-0000-0000-0000000000a1', v_shahar) where day = '2027-02-08') = 2,
+    'explicit absence (lesson 1) plus no mark in lesson 2 should be 2';
+  -- Two colors in one lesson are refused.
+  begin
+    insert into public.marks (week_id, class_id, student_id, color, day, lesson)
+    select week_id, class_id, student_id, 'green', day, lesson from public.marks where student_id = v_shahar and color = 'yellow';
+    raise exception 'two colors in one lesson accepted';
+  exception when unique_violation then null;
+  end;
+
+  -- A later upload replaces and removes only what it lists.
+  select id into v_red from public.marks where student_id = current_setting('test.tal')::uuid and color = 'red';
+  select id into v_green from public.marks where student_id = current_setting('test.tal')::uuid and lesson = 2;
+  perform public.apply_import('00000000-0000-0000-0000-0000000000a1', '[]', array['2027-02-07']::date[], '[]',
+    jsonb_build_array(jsonb_build_object('id', v_red, 'expect', 'red', 'color', 'yellow')), '[]');
+  assert (select color from public.marks where student_id = current_setting('test.tal')::uuid and lesson = 1) = 'yellow', 'replace not applied';
+  assert (select count(*) from public.marks where student_id in (v_shahar, current_setting('test.tal')::uuid)) = 5,
+    'apply_import deleted what wasn''t listed';
+
+  -- A stale expectation: 40001, and nothing changes.
+  begin
+    perform public.apply_import('00000000-0000-0000-0000-0000000000a1', '[]', array['2027-02-07']::date[], '[]', '[]',
+      jsonb_build_array(jsonb_build_object('id', v_green, 'expect', 'red')));
+    raise exception 'a stale expectation went through';
+  exception when serialization_failure then null;
+  end;
+  assert exists (select 1 from public.marks where id = v_green), 'a stale remove deleted the row';
+  -- Adding a lesson that is taken: 40001.
+  begin
+    perform public.apply_import('00000000-0000-0000-0000-0000000000a1', '[{"national_id": "727272727", "full_name": "טל ים"}]',
+      array['2027-02-07']::date[], '[{"national_id": "727272727", "color": "red", "day": "2027-02-08", "lesson": 2}]');
+    raise exception 'an add over a taken lesson went through';
+  exception when serialization_failure then null;
+  end;
+  -- A name changes only when listed.
+  perform public.apply_import('00000000-0000-0000-0000-0000000000a1', '[{"national_id": "727272727", "full_name": "טל ים כהן"}]',
+    array['2027-02-07']::date[], '[]');
+  assert (select full_name from public.students where national_id = '727272727') = 'טל ים', 'a name changed without being listed';
+  perform public.apply_import('00000000-0000-0000-0000-0000000000a1', '[{"national_id": "727272727", "full_name": "טל ים כהן"}]',
+    array['2027-02-07']::date[], '[]', '[]', '[]', '[{"national_id": "727272727", "full_name": "טל ים כהן"}]');
+  assert (select full_name from public.students where national_id = '727272727') = 'טל ים כהן', 'a listed name was not changed';
+end;
+$$;
+
+-- Undo the rename, then delete a day and undo it.
+do $$
+declare
+  v_latest bigint;
+  v_before jsonb;
+  v_res jsonb;
+begin
+  select max(id) into v_latest from public.mark_batches;
+  perform public.undo_batch(v_latest);
+  assert (select full_name from public.students where national_id = '727272727') = 'טל ים', 'undo did not restore the name';
+  begin
+    perform public.undo_batch(current_setting('test.batch1')::bigint);
+    raise exception 'an older batch was undone';
+  exception when serialization_failure then null;
+  end;
+
+  select jsonb_agg(to_jsonb(m) order by m.id) into v_before from public.marks m where day = '2027-02-08';
+  v_res := public.delete_day('00000000-0000-0000-0000-0000000000a1', '2027-02-08');
+  assert (v_res ->> 'marks')::int = 4 and (v_res ->> 'students')::int = 2 and (v_res ->> 'absent')::int = 1,
+    format('delete_day counts: %s', v_res);
+  assert not exists (select 1 from public.marks where day = '2027-02-08'), 'delete_day left marks';
+  assert exists (select 1 from public.marks where day = '2027-02-15'), 'delete_day touched another day';
+  perform public.undo_batch((v_res ->> 'batch_id')::bigint);
+  assert (select jsonb_agg(to_jsonb(m) order by m.id) from public.marks m where day = '2027-02-08') = v_before,
+    'undo of delete_day did not restore exactly';
+end;
+$$;
+
+-- Marking in the app keeps an explicit absence and the lesson's subject.
+do $$
+declare
+  v_shahar uuid := current_setting('test.shahar')::uuid;
+begin
+  update public.marks set subject = 'אנגלית' where student_id = v_shahar and color = 'yellow';
+  perform public.set_mark('00000000-0000-0000-0000-0000000000a1', v_shahar, '2027-02-08', 1, 'red');
+  assert exists (select 1 from public.marks where student_id = v_shahar and day = '2027-02-08' and lesson = 1 and color = 'absent'),
+    'set_mark removed an explicit absence';
+  assert (select subject from public.marks where student_id = v_shahar and day = '2027-02-08' and lesson = 1 and color = 'red') = 'אנגלית',
+    'set_mark dropped the lesson''s subject';
+  assert (select note from public.marks where student_id = v_shahar and day = '2027-02-08' and lesson = 1 and color = 'red') is null,
+    'set_mark carried the old event''s note';
+end;
+$$;
+
+-- Teacher B: 42501 on all of it.
+select public.test_login('00000000-0000-0000-0000-00000000000b');
+do $$
+begin
+  begin
+    perform public.apply_import('00000000-0000-0000-0000-0000000000a1', '[]', array['2027-02-07']::date[], '[]');
+    raise exception 'apply_import let a non-teacher in';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.delete_day('00000000-0000-0000-0000-0000000000a1', '2027-02-15');
+    raise exception 'delete_day let a non-teacher in';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.undo_batch(current_setting('test.batch1')::bigint);
+    raise exception 'undo_batch let a non-teacher in';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.match_students('00000000-0000-0000-0000-0000000000a1', '[]');
+    raise exception 'match_students let a non-teacher in';
+  exception when insufficient_privilege then null;
+  end;
+  assert not exists (select 1 from public.mark_batches), 'teacher B sees class A''s batches';
+end;
+$$;
+reset role;
+
 \echo 'db_test: all checks passed'

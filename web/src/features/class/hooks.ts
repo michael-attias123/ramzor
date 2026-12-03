@@ -2,7 +2,7 @@ import { useMutation, useMutationState, useQuery, useQueryClient } from '@tansta
 import { useSearchParams } from 'react-router-dom'
 import { DEFAULT_DAY_RULE, DEFAULT_THRESHOLDS, countMarks, emptyCounts, statusOf, trend, type Counts, type Settings, type Status, type Thresholds } from '@/lib/status'
 import { useClass } from '@/app/ClassContext'
-import type { Color, ParsedWeek } from '@/import/types'
+import type { Color } from '@/import/types'
 import { addDays, todayISO } from '@/lib/dates'
 import { absences, type Absences, type OtherGroupRow } from '@/lib/absence'
 import * as api from './api'
@@ -18,6 +18,7 @@ export const keys = {
   otherGroups: (classId: string, weekIds: string[]) => ['class', classId, 'other-groups', ...weekIds] as const,
   lessonPlan: (classId: string, weekday: number) => ['class', classId, 'lesson-plan', weekday] as const,
   student: (classId: string, studentId: string) => ['class', classId, 'student', studentId] as const,
+  latestBatch: (classId: string) => ['class', classId, 'latest-batch'] as const,
 }
 
 export function useSettings(): Settings {
@@ -112,7 +113,9 @@ export function useClassWeek(weekId: string | undefined, previousId: string | un
   const thresholds = useThresholds()
   const students = useStudents()
   const ids = [weekId, previousId].filter(Boolean) as string[]
-  const marks = useQuery({ queryKey: keys.marks(id, ids), queryFn: () => api.fetchMarks(id, ids), enabled: ids.length > 0 })
+  // Colors and explicit absences come together; a status counts only the colors.
+  const saved = useQuery({ queryKey: keys.marks(id, ids), queryFn: async () => api.splitMarks(await api.fetchSavedMarks(id, ids)), enabled: ids.length > 0 })
+  const marks = { ...saved, data: saved.data?.marks }
   const roster = useQuery({ queryKey: keys.roster(id, ids), queryFn: () => api.fetchRoster(id, ids), enabled: ids.length > 0 })
   const groups = useQuery({ queryKey: keys.otherGroups(id, ids), queryFn: () => api.fetchOtherGroups(id, ids), enabled: ids.length > 0 })
 
@@ -122,6 +125,7 @@ export function useClassWeek(weekId: string | undefined, previousId: string | un
     return {
       rows: [] as StudentWeek[],
       weekMarks: [] as api.MarkRow[],
+      weekAbsent: [] as api.AbsentRow[],
       otherGroups: [] as OtherGroupRow[],
       missed: absences([]),
       previousCounts: null,
@@ -135,7 +139,8 @@ export function useClassWeek(weekId: string | undefined, previousId: string | un
   const weekMarks = (marks.data ?? []).filter((m) => m.week_id === weekId)
   const now = countMarks(weekMarks)
   const otherGroups = (groups.data ?? []).filter((g) => g.week_id === weekId)
-  const missed: Absences = absences(weekMarks, otherGroups)
+  const weekAbsent = (saved.data?.absent ?? []).filter((a) => a.week_id === weekId)
+  const missed: Absences = absences(weekMarks, otherGroups, weekAbsent)
   const before = countMarks((marks.data ?? []).filter((m) => m.week_id === previousId))
   const wasThere = new Set((roster.data ?? []).filter((r) => r.week_id === previousId).map((r) => r.student_id))
 
@@ -154,7 +159,7 @@ export function useClassWeek(weekId: string | undefined, previousId: string | un
     previousCounts = { red: 0, yellow: 0, green: 0 }
     for (const sid of wasThere) previousCounts[statusOf(before.get(sid) ?? emptyCounts(), thresholds)]++
   }
-  return { rows, weekMarks, otherGroups, missed, previousCounts, loading, error, thresholds }
+  return { rows, weekMarks, weekAbsent, otherGroups, missed, previousCounts, loading, error, thresholds }
 }
 
 export function useStudentHistory(studentId: string) {
@@ -174,13 +179,40 @@ export function useStudentAbsences(studentId: string) {
   return useQuery({ queryKey: [...keys.student(id, studentId), 'absences'], queryFn: () => api.fetchStudentAbsences(id, studentId) })
 }
 
-export function useImportWeek() {
+/** Saves an upload as the teacher approved it (apply_import); resolves to the batch id. */
+export function useApplyImport() {
   const { id } = useClass()
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (week: ParsedWeek) => api.importWeek(id, week),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.all(id) }),
+    mutationFn: (plan: api.ImportPlan) => api.applyImport(id, plan),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.all(id) }),
   })
+}
+
+/** Deletes every mark of one day (delete_day). */
+export function useDeleteDay() {
+  const { id } = useClass()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (day: string) => api.deleteDay(id, day),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.all(id) }),
+  })
+}
+
+/** Undoes the class's latest upload or day delete (undo_batch). */
+export function useUndoBatch() {
+  const { id } = useClass()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (batchId: number) => api.undoBatch(batchId),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.all(id) }),
+  })
+}
+
+/** The latest upload or day delete, while it can still be undone. */
+export function useLatestBatch() {
+  const { id } = useClass()
+  return useQuery({ queryKey: keys.latestBatch(id), queryFn: () => api.fetchLatestBatch(id) })
 }
 
 export function useDeleteWeek() {
