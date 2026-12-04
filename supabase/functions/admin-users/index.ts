@@ -1,7 +1,9 @@
 // admin-users: what the manager's screen ("משתמשים") needs the service role
 // for: creating a login, setting someone's password, deleting a login. Only a
-// manager (public.app_admins) may call it. Giving and taking away classes is
-// in the admin_* SQL functions (supabase/migrations/*_users_admin.sql).
+// manager (public.app_admins) may call it. Giving and taking away classes and
+// school roles is in the admin_* SQL functions (supabase/migrations/).
+// A new user may get a school role (principal, counselor: every class, read
+// only) at once; a teacher needs a class, a school role doesn't.
 //
 // The caller's token is checked here (verify_jwt is off in config.toml, which
 // is what Supabase asks for with its newer signing keys). Every answer that
@@ -58,9 +60,12 @@ Deno.serve(async (req) => {
     case 'create': {
       const username = String(body.username ?? '').trim().normalize('NFC')
       const className = String(body.className ?? '').trim()
+      const role = body.role == null || body.role === '' ? null : String(body.role)
       const problem = usernameProblem(username) ?? passwordProblem(body.password)
       if (problem) return fail(400, problem)
-      if (className.length < 1 || className.length > 40) return fail(400, 'צריך לבחור כיתה (עד 40 תווים).')
+      if (role !== null && role !== 'principal' && role !== 'counselor') return fail(400, 'בקשה לא תקינה.')
+      if (className.length > 40) return fail(400, 'שם הכיתה ארוך מדי (עד 40 תווים).')
+      if (!className && !role) return fail(400, 'צריך לבחור כיתה.')
 
       const created = await admin.auth.admin.createUser({
         email: toLoginEmail(username),
@@ -75,11 +80,20 @@ Deno.serve(async (req) => {
         return fail(500, 'לא הצלחנו ליצור את המשתמש. נסו שוב.')
       }
       const userId = created.data.user.id
-      const granted = await admin.rpc('add_class_teacher', { p_user_id: userId, p_class_name: className })
-      if (granted.error) {
-        // No half-made user: without a class they could sign in to nothing.
-        await admin.auth.admin.deleteUser(userId)
-        return fail(500, 'לא הצלחנו לשייך את המשתמש לכיתה. נסו שוב.')
+      if (role) {
+        const given = await admin.from('school_roles').insert({ user_id: userId, role, granted_by: me.id })
+        if (given.error) {
+          // No half-made user: without the role they could sign in to nothing.
+          await admin.auth.admin.deleteUser(userId)
+          return fail(500, 'לא הצלחנו לתת למשתמש את התפקיד. נסו שוב.')
+        }
+      }
+      if (className) {
+        const granted = await admin.rpc('add_class_teacher', { p_user_id: userId, p_class_name: className })
+        if (granted.error) {
+          await admin.auth.admin.deleteUser(userId)
+          return fail(500, 'לא הצלחנו לשייך את המשתמש לכיתה. נסו שוב.')
+        }
       }
       return reply(200, { user_id: userId })
     }

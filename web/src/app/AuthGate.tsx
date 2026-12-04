@@ -47,7 +47,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   const userId = session?.user.id
   const classes = useQuery(accountQueries.classes(userId, Boolean(session)))
-  const isAdmin = useQuery(accountQueries.isAdmin(userId, Boolean(session)))
+  const access = useQuery(accountQueries.access(userId, Boolean(session)))
+  const isAdmin = { ...access, data: access.data?.is_admin }
 
   const selectClass = useCallback(
     (id: string) => {
@@ -60,8 +61,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
   )
   const list = classes.data
   const account = useMemo<Account>(
-    () => ({ userId: userId ?? '', classes: list ?? [], selectClass, isAdmin: Boolean(isAdmin.data) }),
-    [userId, list, selectClass, isAdmin.data],
+    () => ({ userId: userId ?? '', classes: list ?? [], selectClass, isAdmin: Boolean(access.data?.is_admin), role: access.data?.role ?? null }),
+    [userId, list, selectClass, access.data],
   )
 
   if (!isSupabaseConfigured) {
@@ -86,7 +87,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           {failed ? 'בדקו את החיבור לאינטרנט ונסו שוב.' : 'בקשו ממי שיצר את המשתמש לשייך אותו לכיתה, ואז התחברו שוב.'}
         </p>
         <div className="flex gap-3">
-          {failed && <Button onClick={() => { classes.refetch(); isAdmin.refetch() }}>לנסות שוב</Button>}
+          {failed && <Button onClick={() => { classes.refetch(); access.refetch() }}>לנסות שוב</Button>}
           <Button variant="secondary" onClick={() => supabase.auth.signOut()}>יציאה</Button>
         </div>
       </Centered>
@@ -94,7 +95,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
 
   // A manager with no class of their own still gets the users screen.
-  const current = list?.find((c) => c.id === classId) ?? list?.[0] ?? null
+  const found = list?.find((c) => c.id === classId) ?? list?.[0] ?? null
+  // A school role reads every class; only a class they teach can be changed.
+  const current = found ? { ...found, canEdit: Boolean(access.data?.teaches.includes(found.id)) } : null
   return (
     <AccountContext.Provider value={account}>
       <ClassContext.Provider value={current}>{children}</ClassContext.Provider>

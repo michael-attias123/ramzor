@@ -69,9 +69,21 @@ export async function fetchMyClasses(): Promise<ClassRow[]> {
   return unwrap(await supabase.from('classes').select('id, name').order('name')) as ClassRow[]
 }
 
-/** Whether the signed-in user is a manager (public.app_admins). */
-export async function fetchIsAdmin(): Promise<boolean> {
-  return Boolean(unwrap(await supabase.rpc('is_admin')))
+/** A school-wide role: reads every class of the school, edits none it doesn't teach. */
+export type SchoolRole = 'principal' | 'counselor'
+
+export interface Access {
+  role: SchoolRole | null
+  /** A manager (public.app_admins): manages users, their classes and roles. */
+  is_admin: boolean
+  /** The classes the user teaches: the ones they can edit. */
+  teaches: string[]
+}
+
+/** What the signed-in user may do (my_access). */
+export async function fetchAccess(): Promise<Access> {
+  const a = unwrap(await supabase.rpc('my_access')) as Partial<Access> | null
+  return { role: a?.role ?? null, is_admin: Boolean(a?.is_admin), teaches: a?.teaches ?? [] }
 }
 
 type SettingsRow = Thresholds & { day_red_min_red: number; day_yellow_min_red: number; day_yellow_min_yellow: number }
