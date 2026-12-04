@@ -1,9 +1,9 @@
-// TypeScript port of import_week and set_mark (supabase/migrations/) for the
-// demo build. Keep the guards and behaviour in step with the SQL.
-import { addDays, weekStart } from '@/lib/dates'
+// TypeScript port of import_week, apply_import, delete_day, undo_batch,
+// match_students and set_mark (supabase/migrations/) for the demo build. Keep the guards and behaviour in step with the SQL.
+import { addDays, weekday, weekStart } from '@/lib/dates'
 import { absences, type OtherGroupRow } from '@/lib/absence'
 import { isClassTeacher } from './client'
-import { currentUserId, db, uuid } from './store'
+import { currentUserId, db, nextId, uuid, type Row } from './store'
 import { DEFAULT_SETTINGS } from './seed'
 
 class PgError extends Error {
@@ -115,7 +115,9 @@ export function importWeek(args: Record<string, unknown>): string {
     const key = `${sid}|${m.color}|${m.day}|${m.lesson}`
     if (seen.has(key) || appSlots.has(`${sid}|${m.day ?? null}|${m.lesson}`)) continue
     seen.add(key)
-    db.marks.push({ week_id: weekId, class_id: classId, student_id: sid, color: m.color, day: m.day ?? null, lesson: m.lesson, source: 'file' })
+    // A lesson that already holds a color keeps it (the unique index).
+    if (m.day != null && db.marks.some((x) => x.week_id === weekId && x.student_id === sid && x.day === m.day && x.lesson === m.lesson && x.color !== 'absent')) continue
+    db.marks.push({ id: nextId('marks'), week_id: weekId, class_id: classId, student_id: sid, color: m.color, day: m.day ?? null, lesson: m.lesson, source: 'file' })
   }
 
   // Another group's lessons: replaced for the covered days, like the marks.
@@ -172,8 +174,17 @@ export function setMark(args: Record<string, unknown>): null {
   if (!db.week_students.some((r) => r.week_id === weekId && r.student_id === studentId)) {
     db.week_students.push({ week_id: weekId, class_id: classId, student_id: studentId })
   }
-  db.marks = db.marks.filter((m) => !(m.week_id === weekId && m.student_id === studentId && m.day === day && m.lesson === lesson))
-  if (color !== null) db.marks.push({ week_id: weekId, class_id: classId, student_id: studentId, color, day, lesson, source: 'app' })
+  // An explicit absence in the lesson stays: only its color changes.
+  const here = (m: Row) => m.week_id === weekId && m.student_id === studentId && m.day === day && m.lesson === lesson && m.color !== 'absent'
+  // A new color keeps the lesson's subject, teacher and topic.
+  const old = db.marks.find(here)
+  db.marks = db.marks.filter((m) => !here(m))
+  if (color !== null) {
+    db.marks.push({
+      id: nextId('marks'), week_id: weekId, class_id: classId, student_id: studentId, color, day, lesson, source: 'app',
+      subject: old?.subject ?? null, teacher_name: old?.teacher_name ?? null, topic: old?.topic ?? null,
+    })
+  }
   return null
 }
 
@@ -205,10 +216,13 @@ export function studentAbsences(args: Record<string, unknown>): { day: string; l
   const studentId = args.p_student_id as string
   if (!isClassTeacher(classId)) return []
   const weeks = new Set(db.week_students.filter((r) => r.class_id === classId && r.student_id === studentId).map((r) => r.week_id))
-  const marks = db.marks.filter((m) => m.class_id === classId && weeks.has(m.week_id))
+  const rows = db.marks.filter((m) => m.class_id === classId && weeks.has(m.week_id))
+  const marks = rows.filter((m) => m.color !== 'absent')
+  const explicit = rows.filter((m) => m.color === 'absent')
   const groups = db.other_group_lessons.filter((g) => g.class_id === classId && g.student_id === studentId)
-  const missed = absences(marks as { student_id: string; day: string | null; lesson: number; week_id: string }[], groups as OtherGroupRow[])
-  const days = [...new Set(marks.flatMap((m) => (m.day ? [m.day as string] : [])))].sort()
+  type M = { student_id: string; day: string | null; lesson: number; week_id: string }
+  const missed = absences(marks as M[], groups as OtherGroupRow[], explicit as M[])
+  const days = [...new Set(rows.flatMap((m) => (m.day ? [m.day as string] : [])))].sort()
   return days.map((day) => ({ day, lessons: missed.on(studentId, day).length })).filter((r) => r.lessons > 0)
 }
 
@@ -263,7 +277,290 @@ export function adminListClasses() {
   return db.classes.map((c) => ({ id: c.id, name: c.name })).sort(byName)
 }
 
+const KINDS = ['green', 'yellow', 'red', 'absent']
+const DETAILS = ['subject', 'teacher_name', 'topic', 'justification', 'note'] as const
+const sundayOf = (day: string) => weekStart(day)
+type Json = Record<string, unknown>
+const str = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null)
+
+/** public.match_students(): which saved student each file student is, without handing out IDs. */
+export function matchStudents(args: Record<string, unknown>) {
+  const classId = args.p_class_id as string
+  if (!isClassTeacher(classId)) throw new PgError('not a teacher of this class', '42501')
+  const list = args.p_students as StudentIn[]
+  if (!Array.isArray(list)) throw new PgError('students must be an array', '22023')
+  const inClass = db.students.filter((r) => r.class_id === classId)
+  return list.flatMap((s, idx) => {
+    const name = s.full_name.trim()
+    const found = s.national_id
+      ? (inClass.find((r) => r.national_id === s.national_id) ?? inClass.find((r) => r.national_id === null && r.full_name.trim() === name))
+      : inClass.filter((r) => r.full_name.trim() === name).sort((a, b) => Number(a.national_id === null) - Number(b.national_id === null))[0]
+    return found ? [{ idx, student_id: found.id, full_name: found.full_name }] : []
+  })
+}
+
+function logRow(batch: number, classId: string, op: string, tbl: string, row: Row) {
+  db.mark_batch_rows.push({ id: nextId('mark_batch_rows'), batch_id: batch, class_id: classId, op, tbl, row: structuredClone(row) })
+}
+
+function newBatch(classId: string, kind: string, summary: Json): number {
+  const id = nextId('mark_batches')
+  db.mark_batches.push({ id, class_id: classId, kind, summary, created_by: currentUserId(), created_at: new Date().toISOString(), undone_at: null })
+  return id
+}
+
+/** public.apply_import(): adds, replaces and removes exactly what is listed; 40001 if anything moved. */
+export function applyImport(args: Record<string, unknown>): number {
+  const classId = args.p_class_id as string
+  const students = (args.p_students ?? []) as StudentIn[]
+  const weeks = (args.p_weeks ?? []) as string[]
+  const add = (args.p_add ?? []) as Json[]
+  const replace = (args.p_replace ?? []) as Json[]
+  const remove = (args.p_remove ?? []) as Json[]
+  const names = (args.p_names ?? []) as StudentIn[]
+  const groups = (args.p_other_groups ?? []) as { national_id: string | null; full_name?: string; day: string; lesson: number }[]
+  const groupDays = (args.p_other_days ?? []) as string[]
+
+  if (!isClassTeacher(classId)) throw new PgError('not a teacher of this class', '42501')
+  if (![students, add, replace, remove, names, groups].every(Array.isArray)) throw new PgError('students and marks must be arrays', '22023')
+  if (students.some((s) => !s.full_name?.trim())) throw new PgError('a student has no name', '22023')
+  if (weeks.some((w) => !w || weekday(w) !== 0)) throw new PgError('a week starts on Sunday', '22023')
+  const keyOf = (r: { national_id?: unknown; full_name?: unknown }) => (r.national_id as string | null) ?? `name:${String(r.full_name ?? '').trim()}`
+  const keys = new Set(students.map(keyOf))
+  for (const m of add) {
+    const lesson = m.lesson as number
+    const day = (m.day ?? null) as string | null
+    const wk = day ? sundayOf(day) : (m.week as string | undefined)
+    const bad =
+      !KINDS.includes(m.color as string) ||
+      !Number.isInteger(lesson) || lesson < 0 || lesson > 12 ||
+      ((m.color === 'red' || m.color === 'absent') && !day) ||
+      !wk || !weeks.includes(wk) ||
+      !keys.has(keyOf(m))
+    if (bad) throw new PgError("a mark is outside the upload's weeks, of an unknown kind, or of an unknown student", '22023')
+  }
+  for (const r of replace) {
+    if (!KINDS.includes(r.color as string) || (r.color === 'absent') !== (r.expect === 'absent')) {
+      throw new PgError('a replacement must stay a color, or stay an absence', '22023')
+    }
+  }
+  for (const g of groups) {
+    if (!Number.isInteger(g.lesson) || g.lesson < 0 || g.lesson > 12 || !groupDays.includes(g.day)) {
+      throw new PgError("another group's lesson is outside the days given", '22023')
+    }
+  }
+  const listed = [...replace, ...remove]
+  if (new Set(listed.map((x) => x.id)).size !== listed.length) throw new PgError('a row is listed twice', '22023')
+  for (const x of listed) {
+    if (!db.marks.some((m) => m.id === x.id && m.class_id === classId && m.color === x.expect)) {
+      throw new PgError('the saved marks changed since the preview', '40001')
+    }
+  }
+  // Adds must find their lesson free once the listed rows are gone (checked before anything changes).
+  const leaving = new Set(listed.map((x) => x.id))
+  const slotTaken = (sid: string, weekId: string, day: string | null, lesson: number, color: string) =>
+    db.marks.some(
+      (m) =>
+        !leaving.has(m.id) && m.week_id === weekId && m.student_id === sid && m.lesson === lesson &&
+        (day ? m.day === day && (m.color === 'absent') === (color === 'absent') : m.day === null && m.color === color),
+    )
+
+  const batch = newBatch(classId, 'upload', (args.p_summary ?? {}) as Json)
+  const inClass = () => db.students.filter((r) => r.class_id === classId)
+  const byName = (name: string) =>
+    inClass().filter((r) => r.full_name.trim() === name.trim()).sort((a, b) => Number(a.national_id === null) - Number(b.national_id === null))[0]
+
+  // Students: new ones created; a name-only one gets the ID; names change only when listed.
+  const studentId = new Map<string, string>()
+  for (const s of students) {
+    let row = s.national_id ? inClass().find((r) => r.national_id === s.national_id) : byName(s.full_name)
+    if (!row && s.national_id) {
+      row = inClass().find((r) => r.national_id === null && r.full_name.trim() === s.full_name.trim())
+      if (row) row.national_id = s.national_id
+    }
+    if (!row) {
+      row = { id: uuid(), class_id: classId, national_id: s.national_id ?? null, full_name: s.full_name.trim(), created_at: new Date().toISOString() }
+      db.students.push(row)
+    }
+    studentId.set(keyOf(s), row.id)
+  }
+  for (const n of names) {
+    const row = inClass().find((r) => n.national_id && r.national_id === n.national_id)
+    if (row && n.full_name?.trim() && row.full_name !== n.full_name.trim()) {
+      logRow(batch, classId, 'rename', 'students', { id: row.id, full_name: row.full_name })
+      row.full_name = n.full_name.trim()
+    }
+  }
+
+  const weekIds = new Map<string, string>()
+  for (const wk of weeks) {
+    let id = ensureWeek(classId, wk, false)
+    if (!id) {
+      id = ensureWeek(classId, wk, true)!
+      logRow(batch, classId, 'insert', 'weeks', { id })
+    } else {
+      Object.assign(db.weeks.find((w) => w.id === id)!, { imported_at: new Date().toISOString(), imported_by: currentUserId() })
+    }
+    weekIds.set(wk, id)
+    for (const sid of studentId.values()) {
+      if (!db.week_students.some((r) => r.week_id === id && r.student_id === sid)) db.week_students.push({ week_id: id, class_id: classId, student_id: sid })
+    }
+  }
+
+  const toAdd = add.map((m) => {
+    const day = (m.day ?? null) as string | null
+    return { m, sid: studentId.get(keyOf(m))!, weekId: weekIds.get(day ? sundayOf(day) : (m.week as string))!, day }
+  })
+  const seen = new Set<string>()
+  const unique = toAdd.filter(({ m, sid, day }) => {
+    const k = `${sid}|${m.color}|${day}|${m.week ?? ''}|${m.lesson}`
+    if (seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
+  const addSlots = new Set<string>()
+  for (const { m, sid, weekId, day } of unique) {
+    const slot = day ? `${sid}|${day}|${m.lesson}|${m.color === 'absent'}` : `${sid}|${weekId}|${m.lesson}|${m.color}`
+    if (slotTaken(sid, weekId, day, m.lesson as number, m.color as string) || addSlots.has(slot)) {
+      // Undo what this call did so far: the demo has no transactions.
+      undoRows(batch)
+      db.mark_batches = db.mark_batches.filter((b) => b.id !== batch)
+      throw new PgError('a lesson to add was saved since the preview', '40001')
+    }
+    addSlots.add(slot)
+  }
+
+  // Removes, and replaces as a remove plus an insert in the same lesson.
+  let next = nextId('marks')
+  for (const x of listed) {
+    const old = db.marks.find((m) => m.id === x.id)!
+    db.marks = db.marks.filter((m) => m.id !== x.id)
+    logRow(batch, classId, 'delete', 'marks', old)
+    if (!('color' in x)) continue
+    const row: Row = { ...old, id: next++, color: x.color, source: x.color === old.color ? old.source : 'file' }
+    const fromFile: Record<string, unknown> = { subject: x.subject, teacher_name: x.teacher, topic: x.topic, justification: x.justification, note: x.note }
+    for (const k of DETAILS) row[k] = str(fromFile[k]) ?? old[k] ?? null
+    db.marks.push(row)
+    logRow(batch, classId, 'insert', 'marks', row)
+  }
+  for (const { m, sid, weekId, day } of unique) {
+    const row: Row = {
+      id: next++, week_id: weekId, class_id: classId, student_id: sid, color: m.color, day, lesson: m.lesson, source: 'file',
+      subject: str(m.subject), teacher_name: str(m.teacher), topic: str(m.topic), justification: str(m.justification), note: str(m.note),
+    }
+    db.marks.push(row)
+    logRow(batch, classId, 'insert', 'marks', row)
+  }
+
+  // Another group's lessons: replaced on the days given.
+  for (const g of db.other_group_lessons.filter((g) => g.class_id === classId && groupDays.includes(g.day))) logRow(batch, classId, 'delete', 'other_group_lessons', g)
+  db.other_group_lessons = db.other_group_lessons.filter((g) => !(g.class_id === classId && groupDays.includes(g.day)))
+  for (const g of groups) {
+    const sid = studentId.get(keyOf(g))
+    const weekId = db.weeks.find((w) => w.class_id === classId && w.starts_on === sundayOf(g.day))?.id
+    if (!sid || !weekId || db.other_group_lessons.some((x) => x.student_id === sid && x.day === g.day && x.lesson === g.lesson)) continue
+    const row = { week_id: weekId, class_id: classId, student_id: sid, day: g.day, lesson: g.lesson }
+    db.other_group_lessons.push(row)
+    logRow(batch, classId, 'insert', 'other_group_lessons', row)
+  }
+  return batch
+}
+
+/** public.delete_day(): every mark of one day, and its other-group lessons, as one batch. */
+export function deleteDay(args: Record<string, unknown>) {
+  const classId = args.p_class_id as string
+  const day = args.p_day as string | null
+  if (!isClassTeacher(classId)) throw new PgError('not a teacher of this class', '42501')
+  if (!day) throw new PgError('a day is needed', '22023')
+  const marks = db.marks.filter((m) => m.class_id === classId && m.day === day)
+  const counts = {
+    day,
+    marks: marks.length,
+    students: new Set(marks.map((m) => m.student_id)).size,
+    red: marks.filter((m) => m.color === 'red').length,
+    yellow: marks.filter((m) => m.color === 'yellow').length,
+    green: marks.filter((m) => m.color === 'green').length,
+    absent: marks.filter((m) => m.color === 'absent').length,
+    app: marks.filter((m) => m.source === 'app').length,
+  }
+  const groups = db.other_group_lessons.filter((g) => g.class_id === classId && g.day === day)
+  if (!marks.length && !groups.length) return { ...counts, batch_id: null }
+  const batch = newBatch(classId, 'delete_day', counts)
+  for (const m of marks) logRow(batch, classId, 'delete', 'marks', m)
+  for (const g of groups) logRow(batch, classId, 'delete', 'other_group_lessons', g)
+  db.marks = db.marks.filter((m) => !(m.class_id === classId && m.day === day))
+  db.other_group_lessons = db.other_group_lessons.filter((g) => !(g.class_id === classId && g.day === day))
+  return { ...counts, batch_id: batch }
+}
+
+const same = (a: Row, b: Row) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort())
+
+/** Puts a batch's rows back (no checks): what undo_batch does once it has checked. */
+function undoRows(batch: number) {
+  const rows = db.mark_batch_rows.filter((r) => r.batch_id === batch)
+  for (const r of rows.filter((r) => r.op === 'insert')) {
+    if (r.tbl === 'marks') db.marks = db.marks.filter((m) => m.id !== r.row.id)
+    if (r.tbl === 'other_group_lessons') {
+      db.other_group_lessons = db.other_group_lessons.filter((g) => !(g.student_id === r.row.student_id && g.day === r.row.day && g.lesson === r.row.lesson))
+    }
+  }
+  for (const r of rows.filter((r) => r.op === 'delete')) {
+    if (r.tbl === 'marks') db.marks.push(structuredClone(r.row))
+    if (r.tbl === 'other_group_lessons' && db.weeks.some((w) => w.id === r.row.week_id)) {
+      if (!db.other_group_lessons.some((g) => g.student_id === r.row.student_id && g.day === r.row.day && g.lesson === r.row.lesson)) {
+        db.other_group_lessons.push(structuredClone(r.row))
+      }
+    }
+  }
+  for (const r of rows.filter((r) => r.op === 'rename')) {
+    const st = db.students.find((s) => s.id === r.row.id)
+    if (st) st.full_name = r.row.full_name
+  }
+  for (const r of rows.filter((r) => r.op === 'insert' && r.tbl === 'weeks')) {
+    const id = r.row.id
+    if (!db.marks.some((m) => m.week_id === id) && !db.day_colors.some((d) => d.week_id === id)) {
+      db.weeks = db.weeks.filter((w) => w.id !== id)
+      db.week_students = db.week_students.filter((w) => w.week_id !== id)
+      db.other_group_lessons = db.other_group_lessons.filter((g) => g.week_id !== id)
+    }
+  }
+  db.mark_batch_rows = db.mark_batch_rows.filter((r) => r.batch_id !== batch)
+}
+
+/** public.undo_batch(): the class's latest batch, if nothing it touched changed since. */
+export function undoBatch(args: Record<string, unknown>) {
+  const id = args.p_batch_id as number
+  const batch = db.mark_batches.find((b) => b.id === id)
+  if (!batch || !isClassTeacher(batch.class_id)) throw new PgError('not a teacher of this class', '42501')
+  if (batch.undone_at || db.mark_batches.some((b) => b.class_id === batch.class_id && b.id > id && !b.undone_at)) {
+    throw new PgError('only the latest change can be undone', '40001')
+  }
+  const rows = db.mark_batch_rows.filter((r) => r.batch_id === id)
+  for (const r of rows.filter((r) => r.op === 'insert' && r.tbl === 'marks')) {
+    const now = db.marks.find((m) => m.id === r.row.id)
+    if (!now || !same(now, r.row)) throw new PgError('the marks changed since', '40001')
+  }
+  const leaving = new Set(rows.filter((r) => r.op === 'insert' && r.tbl === 'marks').map((r) => r.row.id))
+  for (const r of rows.filter((r) => r.op === 'delete' && r.tbl === 'marks')) {
+    const back = r.row
+    const taken = db.marks.some(
+      (m) => !leaving.has(m.id) && (m.id === back.id || (back.day && m.week_id === back.week_id && m.student_id === back.student_id && m.day === back.day && m.lesson === back.lesson && (m.color === 'absent') === (back.color === 'absent'))),
+    )
+    if (taken || !db.weeks.some((w) => w.id === back.week_id)) throw new PgError('a lesson was marked since', '40001')
+  }
+  // Kept for its record, like the SQL: undo_batch doesn't delete the log.
+  const log = rows.map((r) => structuredClone(r))
+  undoRows(id)
+  db.mark_batch_rows.push(...log)
+  batch.undone_at = new Date().toISOString()
+  return { batch_id: id }
+}
+
 export const RPCS: Record<string, (args: Record<string, unknown>) => unknown> = {
+  match_students: matchStudents,
+  apply_import: applyImport,
+  delete_day: deleteDay,
+  undo_batch: undoBatch,
   student_absences: studentAbsences,
   is_admin: isAdmin,
   admin_list_users: adminListUsers,

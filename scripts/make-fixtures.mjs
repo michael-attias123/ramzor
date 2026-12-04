@@ -5,6 +5,7 @@
 //   summary-{green,yellow,red}.xlsx  "ריכוז התנהגות לתלמיד" with a title
 //   subjects-{green,yellow,red}.xlsx the same without a title, subjects in
 //                                    alphabetical order, an unnamed sheet
+//   events.xlsx                      "פירוט אירועי התנהגות": one row per event
 // Run from the repo root after `pnpm install` in web/: node scripts/make-fixtures.mjs
 import { createRequire } from 'node:module'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -159,4 +160,60 @@ async function subjectsFile(color) {
   writeFileSync(file, zipSync(parts))
 }
 for (const color of ['green', 'yellow', 'red']) await subjectsFile(color)
-console.log('fixtures: {,summary-,subjects-}{green,yellow,red}.xlsx')
+
+// "פירוט אירועי התנהגות": one row per event, every cell a string (IDs too),
+// the title with no space before פירוט, a header with a leading space in
+// "שם המורה", and the data ending at a row with '' in column A. Several days
+// over two weeks; in one lesson an absence and a yellow (late); in one lesson
+// two colors (a conflict inside the file); and event types the traffic light
+// doesn't use, one lesson with איחור + הפרעה + חיסור. The styles have an empty
+// <fill/>, as the real files do (openpyxl can't open them).
+const EVENT_HEADER = ["מס'", 'ת.ז', 'שם התלמיד', 'שכבה', 'כיתה', ' שם המורה', 'מקצוע', 'תאריך', 'מספר שיעור', 'נושא השיעור', 'סוג האירוע', 'הצדקה', 'הוצדק ע"י', 'הערה מילולית']
+const T = { en: ['אנגלית', 'מורה א'], sp: ['ספורט', 'מורה ב'], he: ['לשון', 'מורה ג'], ma: ['מתמטיקה', 'מורה ד'] }
+// [student, date, lesson, subject, type, note]
+const EVENTS = [
+  [3, '26/11/2026', 2, T.ma, 'אדום', 'הפריע לאורך השיעור'],
+  [0, '29/11/2026', 1, T.en, 'ירוק', ''],
+  [1, '29/11/2026', 2, T.ma, 'אדום', 'לא הביא ציוד'],
+  [2, '29/11/2026', 1, T.en, 'חיסור', ''],
+  [3, '29/11/2026', 3, T.he, 'צהוב', ''],
+  [4, '29/11/2026', 1, T.en, 'חיסור', ''],
+  [4, '29/11/2026', 1, T.en, 'צהוב', 'איחור של 25 דקות'],
+  [5, '30/11/2026', 2, T.ma, 'אדום', ''],
+  [5, '30/11/2026', 2, T.ma, 'צהוב', ''],
+  [6, '30/11/2026', 4, T.sp, 'ירוק', 'עזר לחבר'],
+  [7, '30/11/2026', 1, T.en, 'חיזוק חיובי', ''],
+  [8, '30/11/2026', 2, T.ma, 'איחור', ''],
+  [8, '30/11/2026', 2, T.ma, 'הפרעה', ''],
+  [8, '30/11/2026', 2, T.ma, 'חיסור', ''],
+  [9, '01/12/2026', 3, T.he, 'אדום', ''],
+  [9, '01/12/2026', 3, T.he, 'חיסור', ''],
+  [10, '01/12/2026', 5, T.sp, 'ירוק', ''],
+  [0, '01/12/2026', 2, T.ma, 'הפרעה', ''],
+  [11, '01/12/2026', 1, T.en, 'נוכחות בפרטני', ''],
+  [12, '02/12/2026', 6, T.he, 'צהוב', ''],
+  [13, '02/12/2026', 7, T.sp, 'ירוק', ''],
+]
+async function eventsFile() {
+  const pad = (n) => String(n).padStart(9, '0')
+  const rows = [
+    [s(`${CLASS} - 26/11/2026 - 02/12/2026 -פירוט אירועי התנהגות`)],
+    [s('')],
+    EVENT_HEADER.map(s),
+    ...EVENTS.map(([i, date, lesson, [subject, teacher], type, note], k) => [
+      s(k + 1), s(pad(STUDENTS[i][0])), s(STUDENTS[i][1]), s('ח'), s('1'), s(teacher), s(subject), s(date), s(lesson),
+      s(`נושא ${k + 1}`), s(type), s('ללא הערות'), s(''), s(note),
+    ]),
+    [s(''), s('')],
+  ]
+  const file = `${out}events.xlsx`
+  await writeXlsxFile(rows, { sheet: `${CLASS} - 26_11_2026 - 02_12_2026 ` }).toFile(file)
+  const parts = unzipSync(readFileSync(file))
+  const styles = new TextDecoder().decode(parts['xl/styles.xml'])
+  const fills = /<fills count="\d+"><fill><patternFill patternType="none"\/><\/fill>/
+  if (!fills.test(styles)) throw new Error('the fills are not where expected')
+  parts['xl/styles.xml'] = new TextEncoder().encode(styles.replace(fills, (m) => m.replace('<fill><patternFill patternType="none"/></fill>', '<fill/>')))
+  writeFileSync(file, zipSync(parts))
+}
+await eventsFile()
+console.log('fixtures: {,summary-,subjects-}{green,yellow,red}.xlsx, events.xlsx')

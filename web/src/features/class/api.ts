@@ -1,6 +1,6 @@
 import { supabase, unwrap } from '@/lib/supabase'
 import { DEFAULT_DAY_RULE, DEFAULT_THRESHOLDS, type Settings, type Thresholds } from '@/lib/status'
-import type { Color, ParsedWeek } from '@/import/types'
+import { isColor, type Color, type MarkKind } from '@/import/types'
 import type { PlanItem } from '@/import/subjects'
 import type { OtherGroupRow } from '@/lib/absence'
 
@@ -19,11 +19,38 @@ export interface StudentRow {
   id: string
   full_name: string
 }
-export interface MarkRow {
+export interface MarkRow extends MarkDetailsRow {
   week_id: string
   student_id: string
   color: Color
   day: string | null
+  lesson: number
+}
+/** What the event-detail export said about a mark (null for other files and the app). */
+export interface MarkDetailsRow {
+  /** Where the mark came from: a file, or the app. */
+  source?: 'file' | 'app'
+  subject?: string | null
+  teacher_name?: string | null
+  topic?: string | null
+  justification?: string | null
+  note?: string | null
+}
+/** A saved row as the upload review compares it: a color or an explicit absence. */
+export interface SavedMark extends MarkDetailsRow {
+  id: number
+  week_id: string
+  student_id: string
+  color: MarkKind
+  day: string | null
+  lesson: number
+  source: 'file' | 'app'
+}
+/** An explicit absence (from the event-detail export). */
+export interface AbsentRow extends MarkDetailsRow {
+  week_id: string
+  student_id: string
+  day: string
   lesson: number
 }
 /** A day color the teacher set by hand. */
@@ -103,17 +130,36 @@ async function allPages<T>(page: (from: number, to: number) => PromiseLike<{ dat
   }
 }
 
-export async function fetchMarks(classId: string, weekIds: string[]): Promise<MarkRow[]> {
+const MARK_COLUMNS = 'id, week_id, student_id, color, day, lesson, source, subject, teacher_name, topic, justification, note'
+
+/** Every saved row of these weeks: colors and explicit absences, with their details. */
+export async function fetchSavedMarks(classId: string, weekIds: string[]): Promise<SavedMark[]> {
   if (weekIds.length === 0) return []
-  return allPages<MarkRow>((from, to) =>
-    supabase.from('marks').select('week_id, student_id, color, day, lesson').eq('class_id', classId).in('week_id', weekIds).order('id').range(from, to),
+  return allPages<SavedMark>((from, to) =>
+    supabase.from('marks').select(MARK_COLUMNS).eq('class_id', classId).in('week_id', weekIds).order('id').range(from, to),
   )
 }
 
+/** Colors and explicit absences apart: a status counts only the colors. */
+export function splitMarks(rows: SavedMark[]): { marks: MarkRow[]; absent: AbsentRow[] } {
+  const marks: MarkRow[] = []
+  const absent: AbsentRow[] = []
+  for (const r of rows) {
+    if (isColor(r.color)) marks.push(r as MarkRow)
+    else if (r.day) absent.push(r as AbsentRow)
+  }
+  return { marks, absent }
+}
+
+export async function fetchMarks(classId: string, weekIds: string[]): Promise<MarkRow[]> {
+  return splitMarks(await fetchSavedMarks(classId, weekIds)).marks
+}
+
 export async function fetchStudentMarks(classId: string, studentId: string): Promise<MarkRow[]> {
-  return allPages<MarkRow>((from, to) =>
-    supabase.from('marks').select('week_id, student_id, color, day, lesson').eq('class_id', classId).eq('student_id', studentId).order('id').range(from, to),
+  const rows = await allPages<SavedMark>((from, to) =>
+    supabase.from('marks').select(MARK_COLUMNS).eq('class_id', classId).eq('student_id', studentId).order('id').range(from, to),
   )
+  return splitMarks(rows).marks
 }
 
 /** A student's absences per day over their whole history (student_absences, the rule in lib/absence.ts). */
@@ -164,33 +210,84 @@ export async function fetchStudentRoster(classId: string, studentId: string): Pr
   ) as RosterRow[]
 }
 
-export async function importWeek(classId: string, week: ParsedWeek): Promise<string> {
+/** Which saved student each of a file's students is (match_students): the client never reads ID numbers. */
+export async function matchStudents(classId: string, students: { nationalId: string | null; fullName: string }[]) {
+  if (students.length === 0) return [] as { idx: number; student_id: string; full_name: string }[]
   return unwrap(
-    await supabase.rpc('import_week', {
+    await supabase.rpc('match_students', {
       p_class_id: classId,
-      p_starts_on: week.startsOn,
-      p_ends_on: week.endsOn,
-      p_colors: week.colors,
-      p_students: week.students.map((s) => ({ national_id: s.nationalId, full_name: s.fullName })),
-      // Without an ID (a "ריכוז התנהגות" file) a mark names its student.
-      p_marks: week.marks.map((m) => ({
-        national_id: m.nationalId,
-        ...(m.nationalId ? {} : { full_name: m.fullName }),
-        color: m.color,
-        day: m.day,
-        lesson: m.lesson,
-      })),
-      // Days to clear even with no marks in the upload; the days of its marks are cleared anyway.
-      p_days: week.coverDays ?? [],
-      // Lessons of another group (parallel groups of different lengths): not absences.
-      p_other_groups: (week.otherGroups ?? []).map((g) => ({
-        national_id: g.nationalId,
-        ...(g.nationalId ? {} : { full_name: g.fullName }),
-        day: g.day,
-        lesson: g.lesson,
-      })),
+      p_students: students.map((s) => ({ national_id: s.nationalId, full_name: s.fullName })),
     }),
-  ) as string
+  ) as { idx: number; student_id: string; full_name: string }[]
+}
+
+/** What apply_import takes (import/diff.ts builds it from the teacher's answers). */
+export interface ImportPlan {
+  students: { national_id: string | null; full_name: string }[]
+  weeks: string[]
+  add: Record<string, unknown>[]
+  replace: Record<string, unknown>[]
+  remove: { id: number; expect: MarkKind }[]
+  names: { national_id: string; full_name: string }[]
+  otherGroups: { national_id: string | null; full_name?: string; day: string; lesson: number }[]
+  otherDays: string[]
+  summary: Record<string, unknown>
+}
+
+/** Saves an upload as the teacher approved it. Returns the batch id (undo_batch). */
+export async function applyImport(classId: string, plan: ImportPlan): Promise<number> {
+  return unwrap(
+    await supabase.rpc('apply_import', {
+      p_class_id: classId,
+      p_students: plan.students,
+      p_weeks: plan.weeks,
+      p_add: plan.add,
+      p_replace: plan.replace,
+      p_remove: plan.remove,
+      p_names: plan.names,
+      p_other_groups: plan.otherGroups,
+      p_other_days: plan.otherDays,
+      p_summary: plan.summary,
+    }),
+  ) as number
+}
+
+export interface DayDeleted {
+  batch_id: number | null
+  day: string
+  marks: number
+  students: number
+  red: number
+  yellow: number
+  green: number
+  absent: number
+  app: number
+}
+
+/** Every mark of one day, from files and the app, absences too. */
+export async function deleteDay(classId: string, day: string): Promise<DayDeleted> {
+  return unwrap(await supabase.rpc('delete_day', { p_class_id: classId, p_day: day })) as DayDeleted
+}
+
+export async function undoBatch(batchId: number) {
+  unwrap(await supabase.rpc('undo_batch', { p_batch_id: batchId }))
+}
+
+export interface BatchRow {
+  id: number
+  kind: 'upload' | 'delete_day'
+  summary: Record<string, unknown>
+  created_at: string
+  undone_at: string | null
+}
+
+/** The class's latest upload or day delete, which can be undone while nothing came after it. */
+export async function fetchLatestBatch(classId: string): Promise<BatchRow | null> {
+  const rows = unwrap(
+    await supabase.from('mark_batches').select('id, kind, summary, created_at, undone_at').eq('class_id', classId).order('id', { ascending: false }).limit(1),
+  ) as BatchRow[]
+  const latest = rows[0]
+  return latest && !latest.undone_at ? latest : null
 }
 
 /** One color for one student in one lesson on one day (null clears it). Creates the week if it was never uploaded. */

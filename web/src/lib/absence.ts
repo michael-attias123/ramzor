@@ -9,6 +9,10 @@
 // group (parallel groups of different lengths: one English group has lessons
 // 1–2, the other only lesson 1) is not an absence for that student.
 //
+// The event-detail export also gives explicit absences (a row "חיסור"). Such
+// a lesson is absent whatever else it holds (a late student has a color too),
+// and it took place. A lesson both explicitly absent and unmarked counts once.
+//
 // supabase/migrations/*_absences.sql (student_absences) applies the same rule
 // on the server, for a student's whole history.
 
@@ -40,24 +44,52 @@ export interface Absences {
  * students on the week's class list: someone not in the class that week was
  * not absent.
  */
-export function absences(classMarks: ClassMark[], otherGroups: OtherGroupRow[] = []): Absences {
+export function absences(classMarks: ClassMark[], otherGroups: OtherGroupRow[] = [], explicit: ClassMark[] = []): Absences {
   const undatedWeeks = new Set(classMarks.filter((m) => m.day === null).map((m) => m.week_id ?? ''))
-  const dated = classMarks.filter((m) => m.day !== null && !undatedWeeks.has(m.week_id ?? '')) as (ClassMark & { day: string })[]
+  const counts = (m: ClassMark): m is ClassMark & { day: string } => m.day !== null && !undatedWeeks.has(m.week_id ?? '')
 
   const heldByDay = new Map<string, Set<number>>()
+  const hold = (day: string, lesson: number) => {
+    if (!heldByDay.has(day)) heldByDay.set(day, new Set())
+    heldByDay.get(day)!.add(lesson)
+  }
   const marked = new Set<string>()
-  for (const m of dated) {
-    if (!heldByDay.has(m.day)) heldByDay.set(m.day, new Set())
-    heldByDay.get(m.day)!.add(m.lesson)
+  for (const m of classMarks) {
+    if (!counts(m)) continue
+    hold(m.day, m.lesson)
     marked.add(`${m.student_id}|${m.day}|${m.lesson}`)
   }
+  // Explicit absences: a lesson the class had; in a week with no-day marks,
+  // only the explicit ones count.
+  const missedOutright = new Map<string, Set<number>>()
+  for (const a of explicit) {
+    if (a.day === null) continue
+    if (counts(a)) hold(a.day, a.lesson)
+    const key = `${a.student_id}|${a.day}`
+    if (!missedOutright.has(key)) missedOutright.set(key, new Set())
+    missedOutright.get(key)!.add(a.lesson)
+  }
+  const explicitDays = new Set(explicit.flatMap((a) => (a.day ? [a.day] : [])))
+  const inUndatedWeek = new Set(explicit.filter((a) => a.day && undatedWeeks.has(a.week_id ?? '')).map((a) => a.day!))
 
   const elsewhere = new Set(otherGroups.map((g) => `${g.student_id}|${g.day}|${g.lesson}`))
 
-  const held = (day: string) => [...(heldByDay.get(day) ?? [])].sort((a, b) => a - b)
-  const on = (studentId: string, day: string) =>
-    held(day).filter((l) => !marked.has(`${studentId}|${day}|${l}`) && !elsewhere.has(`${studentId}|${day}|${l}`))
-  const total = (studentId: string) => [...heldByDay.keys()].reduce((n, day) => n + on(studentId, day).length, 0)
+  const held = (day: string) => {
+    const all = new Set(heldByDay.get(day) ?? [])
+    for (const [key, ls] of missedOutright) if (key.endsWith(`|${day}`)) for (const l of ls) all.add(l)
+    return [...all].sort((a, b) => a - b)
+  }
+  const on = (studentId: string, day: string) => {
+    const out = new Set(missedOutright.get(`${studentId}|${day}`) ?? [])
+    if (!inUndatedWeek.has(day)) {
+      for (const l of heldByDay.get(day) ?? []) {
+        if (!marked.has(`${studentId}|${day}|${l}`) && !elsewhere.has(`${studentId}|${day}|${l}`)) out.add(l)
+      }
+    }
+    return [...out].sort((a, b) => a - b)
+  }
+  const days = () => new Set([...heldByDay.keys(), ...explicitDays])
+  const total = (studentId: string) => [...days()].reduce((n, day) => n + on(studentId, day).length, 0)
   return { held, on, total }
 }
 

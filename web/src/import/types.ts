@@ -3,6 +3,21 @@ export const COLORS: Color[] = ['green', 'yellow', 'red']
 
 export const COLOR_LABEL: Record<Color, string> = { green: 'ירוק', yellow: 'צהוב', red: 'אדום' }
 
+/** What one lesson row holds: a traffic-light color, or an explicit absence (from the event-detail export). */
+export type MarkKind = Color | 'absent'
+export const KINDS: MarkKind[] = ['green', 'yellow', 'red', 'absent']
+export const KIND_LABEL: Record<MarkKind, string> = { ...COLOR_LABEL, absent: 'חיסור' }
+export const isColor = (k: MarkKind | string): k is Color => k === 'green' || k === 'yellow' || k === 'red'
+
+/** What the event-detail export ("פירוט אירועי התנהגות") says about one event. All optional. */
+export interface MarkDetails {
+  subject?: string
+  teacher?: string
+  topic?: string
+  justification?: string
+  note?: string
+}
+
 export interface ParsedStudent {
   /**
    * 9 digits, used only to match a student across weeks. Never shown. Null
@@ -15,12 +30,13 @@ export interface ParsedStudent {
 /** How a file's rows refer to a student: the ID, or the name when there is none. */
 export const studentKey = (s: { nationalId: string | null; fullName?: string }) => s.nationalId ?? `name:${s.fullName ?? ''}`
 
-export interface ParsedMark {
+export interface ParsedMark extends MarkDetails {
   nationalId: string | null
   /** Set when there is no ID, to match by name. */
   fullName?: string
-  color: Color
-  /** ISO date, red marks only. */
+  /** A color, or 'absent' (only the event-detail export has explicit absences). */
+  color: MarkKind
+  /** ISO date; null only for an old weekly green or yellow export without days. */
   day: string | null
   lesson: number
 }
@@ -53,6 +69,14 @@ export interface ParsedFile {
   dateless?: boolean
   /** The subject columns, in the file's order, with each student's count per color. */
   subjects?: SubjectCounts[]
+  /**
+   * The event-detail export ("פירוט אירועי התנהגות"): one row per event, each
+   * with its own date, so it may span many weeks (startsOn..endsOn are the
+   * Sundays and Saturdays around them).
+   */
+  events?: boolean
+  /** Event types the traffic light doesn't use, with how many rows each had (not read). */
+  ignored?: { label: string; count: number }[]
 }
 
 /** One subject of a dateless upload: each student's count per color. */
@@ -67,6 +91,14 @@ export interface ParsedWeek {
   startsOn: string
   endsOn: string
   colors: Color[]
+  /**
+   * What this upload speaks for on the days it covers: its colors, plus
+   * 'absent' for the event-detail export. An existing mark of another kind is
+   * none of its business; one of these kinds that the file lacks is asked about.
+   */
+  kinds?: MarkKind[]
+  /** The event-detail export: may span several weeks. */
+  events?: boolean
   students: ParsedStudent[]
   marks: ParsedMark[]
   /** Colors whose file had no dates: the user picks the day before saving. */

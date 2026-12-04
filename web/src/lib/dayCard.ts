@@ -1,6 +1,7 @@
 import type { Color } from '@/import/types'
 import type { DayColor } from './dayColor'
 import { dayMonth, dayName, missesPhrase } from './format'
+import { lessonDetails, type LessonDetails } from './details'
 
 /** One lesson of the day: its color, or null for an absence. */
 export interface DayItem {
@@ -21,6 +22,8 @@ export interface DayCard {
   allDayAbsent: boolean
   /** "2 אדום · 1 צהוב · 4 ירוק · חיסור אחד" */
   summary: string
+  /** Lessons with a teacher's note: "שיעור 3 · אנגלית · נכח אבל לא עבד". */
+  notes: string[]
   dayColor: Color | null
   /** The message next to the image. */
   text: string
@@ -34,7 +37,9 @@ export function dayCard(input: {
   name: string
   day: string
   /** The student's marks that day. */
-  marks: { color: Color; lesson: number }[]
+  marks: ({ color: Color; lesson: number } & LessonDetails)[]
+  /** The student's explicit absences that day, for their notes. */
+  absentRows?: ({ lesson: number } & LessonDetails)[]
   /** Lessons missed, and every lesson the class had (lib/absence.ts). */
   absent: number[]
   held: number[]
@@ -59,7 +64,14 @@ export function dayCard(input: {
     items: allDayAbsent ? [] : items,
     allDayAbsent,
     summary: parts.length ? parts.join(' · ') : 'אין סימונים ביום הזה',
+    notes: noteLines([...input.marks, ...(input.absentRows ?? [])]),
     dayColor: input.dayColor?.color ?? null,
     text: `${input.name} · ${heading}`,
   }
+}
+
+/** One line per lesson that has a note, in lesson order. */
+function noteLines(rows: ({ lesson: number } & LessonDetails)[]): string[] {
+  const lessons = [...new Set(rows.filter((r) => r.note).map((r) => r.lesson))].sort((a, b) => a - b)
+  return lessons.map((l) => `שיעור ${l} · ${lessonDetails(rows.filter((r) => r.lesson === l))}`)
 }

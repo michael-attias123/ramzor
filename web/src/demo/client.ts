@@ -6,7 +6,7 @@ import { MIN_PASSWORD, usernameProblem } from '../../../supabase/functions/_shar
 import { DEMO_TEACHER } from './seed'
 import { currentUserId, db, isSignedIn, primaryKey, save, setSignedIn, withDefaults, type Row } from './store'
 
-type Result = { data: unknown; error: { message: string } | null }
+type Result = { data: unknown; error: { message: string; code?: string } | null }
 
 /** public.is_class_teacher() */
 export function isClassTeacher(classId: unknown): boolean {
@@ -278,7 +278,8 @@ export const demoClient = {
         save()
         return { data, error: null }
       } catch (err) {
-        return { data: null, error: { message: err instanceof Error ? err.message : String(err) } }
+        const code = err && typeof err === 'object' && 'code' in err ? String(err.code) : undefined
+        return { data: null, error: { message: err instanceof Error ? err.message : String(err), code } }
       }
     }
     let window: [number, number] | null = null

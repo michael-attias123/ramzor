@@ -23,9 +23,22 @@ export interface DayReport {
   totals: { color: Color; perLesson: number[]; marks: number; students: number }[]
   /** Absences in each lesson, in all, and how many students missed at least one lesson. */
   absent: { perLesson: number[]; lessons: number; students: number }
+  /** Each lesson's subject, when the event-detail export gave one (the most common that day). */
+  subjects: (string | null)[]
+  /** The teachers' notes that day, by student and lesson. */
+  notes: { name: string; lesson: number; note: string }[]
 }
 
 const COLORS: Color[] = ['red', 'yellow', 'green']
+
+interface LessonRow {
+  student_id: string
+  day: string | null
+  lesson: number
+  week_id?: string
+  subject?: string | null
+  note?: string | null
+}
 const collator = new Intl.Collator('he')
 
 /**
@@ -40,15 +53,18 @@ export function buildDayReport(input: {
   day: string
   students: { id: string; name: string }[]
   /** The week's marks, every student. */
-  marks: { student_id: string; color: Color; day: string | null; lesson: number; week_id?: string }[]
+  marks: (LessonRow & { color: Color })[]
   /** Lessons of another group (parallel groups): not absences. */
   otherGroups?: OtherGroupRow[]
+  /** Explicit absences (the event-detail export). */
+  absent?: LessonRow[]
   colorOf: (studentId: string, day: string) => DayColor | null
 }): DayReport {
   const today = input.marks.filter((m) => m.day === input.day)
-  const missed = absences(input.marks, input.otherGroups)
+  const missed = absences(input.marks, input.otherGroups, input.absent)
+  const todayAll: LessonRow[] = [...today, ...(input.absent ?? []).filter((a) => a.day === input.day)]
   const top = Math.max(8, ...today.map((m) => m.lesson))
-  const lessons = Array.from({ length: top + 1 }, (_, i) => i).filter((l) => l > 0 || today.some((m) => m.lesson === 0))
+  const lessons = Array.from({ length: top + 1 }, (_, i) => i).filter((l) => l > 0 || todayAll.some((m) => m.lesson === 0))
 
   const rows = [...input.students]
     .sort((a, b) => collator.compare(a.name, b.name))
@@ -77,5 +93,16 @@ export function buildDayReport(input: {
     lessons: absentPerLesson.reduce((a, b) => a + b, 0),
     students: rows.filter((r) => r.absent > 0).length,
   }
-  return { className: input.className, day: input.day, lessons, rows, totals, absent }
+  const subjects = lessons.map((l) => {
+    const seen = new Map<string, number>()
+    for (const m of todayAll) if (m.lesson === l && m.subject) seen.set(m.subject, (seen.get(m.subject) ?? 0) + 1)
+    return [...seen].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+  })
+  const names = new Map(input.students.map((s) => [s.id, s.name]))
+  const notes = todayAll
+    .filter((m) => m.note && names.has(m.student_id))
+    .map((m) => ({ name: names.get(m.student_id)!, lesson: m.lesson, note: m.note! }))
+    .filter((n, i, all) => all.findIndex((x) => x.name === n.name && x.lesson === n.lesson && x.note === n.note) === i)
+    .sort((a, b) => collator.compare(a.name, b.name) || a.lesson - b.lesson)
+  return { className: input.className, day: input.day, lessons, rows, totals, absent, subjects, notes }
 }

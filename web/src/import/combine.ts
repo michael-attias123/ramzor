@@ -1,5 +1,5 @@
-import { COLOR_LABEL, COLORS, studentKey, type Color, type ParsedFile, type ParsedStudent, type ParsedWeek, type SubjectCounts } from './types'
-import { ImportError } from './parseWorkbook'
+import { COLOR_LABEL, COLORS, isColor, KINDS, studentKey, type Color, type ParsedFile, type ParsedStudent, type ParsedWeek, type SubjectCounts } from './types'
+import { ignoredNote, ImportError } from './parseWorkbook'
 import { addDays } from '@/lib/dates'
 
 const dm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
@@ -13,6 +13,7 @@ export interface Combined {
 /** Checks that the files belong together and to this teacher's class, then merges them. */
 export function combineFiles(files: ParsedFile[], teacherClass: string): Combined {
   if (files.length === 0) throw new ImportError('לא נבחרו קבצים')
+  if (files.some((f) => f.events)) return combineEvents(files, teacherClass)
   if (files.length > 3) throw new ImportError('אפשר להעלות עד שלושה קבצים: ירוק, צהוב ואדום')
 
   for (const color of COLORS) {
@@ -73,6 +74,35 @@ export function combineFiles(files: ParsedFile[], teacherClass: string): Combine
   }
 }
 
+const sameClass = (a: string, b: string) => a.replace(/\s/g, '') === b.replace(/\s/g, '')
+
+/**
+ * The event-detail export goes up on its own: it speaks for all three colors
+ * and for absences, on every day it has events, across as many weeks as it spans.
+ */
+function combineEvents(files: ParsedFile[], teacherClass: string): Combined {
+  if (files.length > 1) throw new ImportError('קובץ פירוט אירועים מעלים לבד, בלי קבצים נוספים')
+  const [f] = files
+  if (!sameClass(f.className, teacherClass)) {
+    throw new ImportError(`הקובץ הזה של כיתה ${f.className}, והכיתה שלך היא ${teacherClass}`)
+  }
+  const note = ignoredNote(f.ignored ?? [])
+  return {
+    week: {
+      className: f.className,
+      startsOn: f.startsOn,
+      endsOn: f.endsOn,
+      colors: COLORS,
+      kinds: KINDS,
+      events: true,
+      students: f.students,
+      marks: f.marks,
+      undated: [],
+    },
+    notes: note ? [note] : [],
+  }
+}
+
 const hasMarks = (f: ParsedFile) => (f.subjects ?? []).some((s) => Object.keys(s.counts).length > 0)
 
 /**
@@ -130,7 +160,7 @@ export function withPickedDays(week: ParsedWeek, days: Partial<Record<Color, str
   }
   return {
     ...week,
-    marks: week.marks.map((m) => (m.day === null && days[m.color] ? { ...m, day: days[m.color]! } : m)),
+    marks: week.marks.map((m) => (m.day === null && isColor(m.color) && days[m.color] ? { ...m, day: days[m.color]! } : m)),
     undated: [],
     // A picked day is covered even if its file had no marks: what was there from an earlier upload goes.
     coverDays: [...new Set([...(week.coverDays ?? []), ...week.undated.flatMap(({ color }) => (days[color] ? [days[color]!] : []))])],

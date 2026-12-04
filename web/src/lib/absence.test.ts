@@ -3,6 +3,27 @@ import { absencePhrase, absences } from './absence'
 const m = (student_id: string, day: string | null, lesson: number, week_id = 'w1') => ({ student_id, day, lesson, week_id })
 
 describe('absences', () => {
+  it('counts an explicit absence, also next to a color, and marks the lesson held', () => {
+    const a = absences(
+      [m('dana', '2026-11-29', 1), m('yoav', '2026-11-29', 2)],
+      [],
+      [m('yoav', '2026-11-29', 1), m('dana', '2026-11-29', 1), m('noa', '2026-11-29', 3)],
+    )
+    // Lesson 3 took place: Noa's explicit absence says so, so Dana and Yoav missed it too.
+    expect(a.held('2026-11-29')).toEqual([1, 2, 3])
+    // Yoav: explicit in 1 and unmarked in 1 count once; unmarked in 3.
+    expect(a.on('yoav', '2026-11-29')).toEqual([1, 3])
+    // Dana was late: yellow and absent in lesson 1.
+    expect(a.on('dana', '2026-11-29')).toEqual([1, 2, 3])
+    expect(a.total('noa')).toBe(3)
+  })
+
+  it('in a week with no-day marks, only explicit absences count', () => {
+    const a = absences([m('dana', '2026-11-29', 1), m('yoav', null, 1)], [], [m('yoav', '2026-11-29', 2)])
+    expect(a.on('yoav', '2026-11-29')).toEqual([2])
+    expect(a.on('noa', '2026-11-29')).toEqual([])
+  })
+
   it('counts a lesson the class had and the student has no mark in', () => {
     const a = absences([m('dana', '2026-11-29', 1), m('dana', '2026-11-29', 2), m('yoav', '2026-11-29', 1)])
     expect(a.held('2026-11-29')).toEqual([1, 2])

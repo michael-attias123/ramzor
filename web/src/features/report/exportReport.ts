@@ -31,7 +31,12 @@ function pageNode(report: DayReport, rows: DayReportRow[], last: boolean, page: 
   const cell = (extra = '') => `border:1px solid ${LINE};padding:5px 4px;text-align:center;height:30px;${extra}`
   const hr = el('tr', '')
   hr.append(el('th', cell(`width:210px;text-align:start;background:#f1f3f5;font-weight:600`), 'תלמיד'))
-  for (const l of report.lessons) hr.append(el('th', cell('background:#f1f3f5;font-weight:600'), `שיעור ${l}`))
+  report.lessons.forEach((l, i) => {
+    const th = el('th', cell('background:#f1f3f5;font-weight:600'), `שיעור ${l}`)
+    const subject = report.subjects[i]
+    if (subject) th.append(el('div', `font-size:12px;font-weight:400;color:${INK_2};overflow:hidden;white-space:nowrap`, subject))
+    hr.append(th)
+  })
   hr.append(el('th', cell('width:120px;background:#f1f3f5;font-weight:600'), 'צבע היום'))
   table.append(hr)
 
@@ -73,12 +78,21 @@ function pageNode(report: DayReport, rows: DayReportRow[], last: boolean, page: 
   }
   root.append(table)
   if (last) {
+    if (report.notes.length) {
+      const list = el('div', 'margin-top:12px;font-size:14px')
+      list.append(el('div', 'font-weight:600;margin-bottom:4px', 'הערות המורים'))
+      for (const n of report.notes) list.append(el('div', '', noteLine(n)))
+      root.append(list)
+    }
     root.append(
       el('div', `margin-top:10px;color:${INK_2};font-size:13px`, NOTE),
     )
   }
   return root
 }
+
+/** "כהן דנה, שיעור 3: נכח אבל לא עבד" */
+const noteLine = (n: DayReport['notes'][number]) => `${n.name}, שיעור ${n.lesson}: ${n.note}`
 
 export async function downloadPdf(report: DayReport) {
   const [{ toJpeg }, { jsPDF }] = await Promise.all([import('html-to-image'), import('jspdf')])
@@ -125,7 +139,12 @@ export async function downloadDocx(report: DayReport) {
     tableHeader: true,
     children: [
       cell([para([run('תלמיד', { bold: true })], 'start')], '#f1f3f5'),
-      ...report.lessons.map((l) => cell([para([run(`שיעור ${l}`, { bold: true })])], '#f1f3f5')),
+      ...report.lessons.map((l, i) =>
+        cell(
+          [para([run(`שיעור ${l}`, { bold: true })]), ...(report.subjects[i] ? [para([run(report.subjects[i]!, { color: INK_2.slice(1), size: 14 })])] : [])],
+          '#f1f3f5',
+        ),
+      ),
       cell([para([run('צבע היום', { bold: true })])], '#f1f3f5'),
     ],
   })
@@ -184,6 +203,9 @@ export async function downloadDocx(report: DayReport) {
             rows: [header, ...rows, ...totals, absentRow],
           }),
           para([]),
+          ...(report.notes.length
+            ? [para([run('הערות המורים', { bold: true })], 'start'), ...report.notes.map((n) => para([run(noteLine(n))], 'start')), para([])]
+            : []),
           para([run(NOTE, { color: '4B5563' })], 'start'),
         ],
       },

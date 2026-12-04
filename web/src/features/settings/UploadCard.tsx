@@ -16,10 +16,29 @@ import { Button } from '@/components/ui/Button'
 import { ErrorNote, Section } from '@/components/ui/Section'
 import { useToast } from '@/components/ui/Toast'
 import { useClass } from '@/app/ClassContext'
-import { keys, useImportWeek, useWeeks } from '@/features/class/hooks'
-import type { SubjectCounts } from '@/import/types'
+import { keys, useApplyImport, useUndoBatch } from '@/features/class/hooks'
+import { studentKey, type ParsedWeek, type SubjectCounts } from '@/import/types'
+import { diff, defaultAnswer, resolve, uploadWeeks, type Answer, type Match, type Review } from '@/import/diff'
+import { isStale } from '@/lib/unwrap'
+import { UploadReview } from './UploadReview'
 
 type State = { kind: 'idle' } | { kind: 'reading' } | { kind: 'error'; message: string } | { kind: 'ready'; combined: Combined }
+
+/** The comparison with what is saved: loading, or ready with the teacher's answers. */
+type Check =
+  | { kind: 'none' }
+  | { kind: 'loading' }
+  | { kind: 'error'; message: string }
+  | { kind: 'ready'; week: ParsedWeek; review: Review; answers: Record<string, Answer> }
+
+const STALE = 'הנתונים השתנו מאז, נא לבדוק שוב'
+
+/** "לקחת הכל מהקובץ": every question answered the file's way. */
+function fromFile(review: Review): Record<string, Answer> {
+  return Object.fromEntries(
+    review.questions.map((q) => [q.id, q.kind === 'name' ? 'file' : q.kind === 'missing' ? 'delete' : q.saved ? (q.options[0] ?? 'keep') : defaultAnswer(q)]),
+  )
+}
 
 const message = (err: unknown) => (err instanceof ImportError ? err.message : 'משהו השתבש בקריאת הקבצים. נסו שוב.')
 
@@ -62,9 +81,10 @@ function DayPicker({ color, startsOn, value, onChange }: {
 
 export function UploadCard() {
   const cls = useClass()
-  const weeks = useWeeks()
-  const save = useImportWeek()
+  const save = useApplyImport()
+  const undo = useUndoBatch()
   const toast = useToast()
+  const [check, setCheck] = useState<Check>({ kind: 'none' })
   const navigate = useNavigate()
   const input = useRef<HTMLInputElement>(null)
   const [state, setState] = useState<State>({ kind: 'idle' })
@@ -98,9 +118,71 @@ export function UploadCard() {
     if (saved) setPlan(planFromTimetable(saved, subjects))
   }
 
+  /** Compares the upload with what is saved for its weeks (import/diff.ts). */
+  async function compare(week: ParsedWeek, notice?: string) {
+    setCheck({ kind: 'loading' })
+    try {
+      const all = await api.fetchWeeks(cls.id)
+      const wanted = new Set(uploadWeeks(week))
+      const touched = all.filter((w) => wanted.has(w.starts_on))
+      const [saved, matched] = await Promise.all([
+        api.fetchSavedMarks(cls.id, touched.map((w) => w.id)),
+        api.matchStudents(cls.id, week.students),
+      ])
+      const matches = new Map<string, Match>(matched.map((m) => [studentKey(week.students[m.idx]), { studentId: m.student_id, fullName: m.full_name }]))
+      const review = diff(week, matches, saved, new Map(touched.map((w) => [w.id, w.starts_on])))
+      setCheck({ kind: 'ready', week, review, answers: {} })
+      if (notice) setSaveProblem(notice)
+      return review
+    } catch {
+      setCheck({ kind: 'error', message: 'לא הצלחנו להשוות עם מה ששמור. בדקו את החיבור ונסו שוב.' })
+      return null
+    }
+  }
+
+  function store(week: ParsedWeek, review: Review, answers: Record<string, Answer>) {
+    setSaveProblem(null)
+    const toSave = resolve(week, review, answers)
+    save.mutate(toSave, {
+      onSuccess: (batch) => {
+        const undoIt = {
+          label: 'ביטול',
+          onClick: () =>
+            undo.mutate(batch, {
+              onSuccess: () => toast('ההעלאה בוטלה'),
+              onError: (err) => toast(isStale(err) ? 'אי אפשר לבטל, כי היו שינויים מאז.' : 'הביטול לא הצליח. נסו שוב מניהול כיתה.'),
+            }),
+        }
+        if (week.dateless) {
+          // The plan becomes the class timetable for this weekday.
+          const wd = weekday(summaryDay)
+          api
+            .saveLessonPlan(cls.id, wd, timetableAfter(plan, timetable))
+            .then(() => qc.invalidateQueries({ queryKey: keys.lessonPlan(cls.id, wd) }))
+            .catch(() => toast('הסימונים נשמרו, אבל מערכת השעות לא נשמרה. בהעלאה הבאה יהיה צריך לסדר שוב.'))
+          toast(`יום ${dayName(summaryDay)} ${dayMonth(summaryDay)} נשמר`, undoIt)
+          navigate(`/?week=${week.startsOn}&view=day&day=${summaryDay}`)
+        } else if (week.events) {
+          const last = review.days.at(-1)!
+          toast(review.days.length === 1 ? `יום ${dayName(last)} ${dayMonth(last)} נשמר` : `${review.days.length} ימים נשמרו`, undoIt)
+          navigate(`/?week=${weekStart(last)}&view=day&day=${last}`)
+        } else {
+          toast(`שבוע ${weekRange(week.startsOn, week.endsOn)} נשמר`, undoIt)
+          navigate(`/?week=${week.startsOn}`)
+        }
+        setCheck({ kind: 'none' })
+        setState({ kind: 'idle' })
+      },
+      onError: (err) => {
+        if (isStale(err)) compare(week, STALE)
+      },
+    })
+  }
+
   async function take(files: File[]) {
     if (files.length === 0) return
     save.reset()
+    setCheck({ kind: 'none' })
     setState({ kind: 'reading' })
     try {
       // read-excel-file is loaded only when someone uploads.
@@ -125,6 +207,8 @@ export function UploadCard() {
       }
       setSaveProblem(null)
       setState({ kind: 'ready', combined })
+      // Nothing to pick: compare with what is saved right away.
+      if (combined.week.undated.length === 0 && !combined.week.dateless) compare(combined.week)
     } catch (err) {
       setState({ kind: 'error', message: message(err) })
     }
@@ -138,9 +222,15 @@ export function UploadCard() {
 
   const week = state.kind === 'ready' ? state.combined.week : null
   const dateless = week?.dateless
-  // A ריכוז file belongs to the week of the day the teacher picks.
-  const startsOn = dateless && summaryDay ? weekStart(summaryDay) : week?.startsOn
-  const exists = week && weeks.data?.some((w) => w.starts_on === startsOn)
+  // An upload with something to pick shows the old preview until "המשך".
+  const picking = Boolean(week && (week.undated.length > 0 || dateless))
+
+  function cancel() {
+    setCheck({ kind: 'none' })
+    setState({ kind: 'idle' })
+  }
+  /** A choice changed after the comparison: compare again on save. */
+  const changed = () => setCheck((c) => (picking && c.kind !== 'loading' ? { kind: 'none' } : c))
   const allPicked = !week || (week.undated.every(({ color }) => Boolean(days[color])) && (!dateless || Boolean(summaryDay)))
 
   /** The upload as it will be saved: picked days, and for a ריכוז file its marks. Throws a sentence when something is missing. */
@@ -155,7 +245,7 @@ export function UploadCard() {
     <Section
       id="upload"
       title="העלאת קבצים"
-      description="בחרו את קובצי האקסל, עד שלושה יחד: ירוק, צהוב ואדום. אפשר להעלות כל ערב: כל העלאה מחליפה רק את הימים שבקבצים."
+      description="בחרו את קובצי האקסל: עד שלושה יחד (ירוק, צהוב ואדום), או קובץ פירוט אירועים. אפשר להעלות כל ערב. לפני השמירה תראו מה חדש, ושום דבר ששמור לא ישתנה בלי שתאשרו."
     >
       <div
         onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
@@ -168,7 +258,7 @@ export function UploadCard() {
       >
         <FileSpreadsheet size={36} aria-hidden className="text-action" />
         <p className="text-ink-2">אפשר גם לגרור את הקבצים לכאן</p>
-        <Button size="lg" onClick={() => input.current?.click()} disabled={state.kind === 'reading' || save.isPending}>
+        <Button size="lg" onClick={() => input.current?.click()} disabled={state.kind === 'reading' || save.isPending || check.kind === 'loading'}>
           <Upload size={20} aria-hidden />
           בחירת קבצים
         </Button>
@@ -215,7 +305,7 @@ export function UploadCard() {
                 color={color}
                 startsOn={week.startsOn}
                 value={days[color] ?? ''}
-                onChange={(d) => setDays((prev) => ({ ...prev, [color]: d }))}
+                onChange={(d) => { setDays((prev) => ({ ...prev, [color]: d })); changed() }}
               />
             ))}
             {dateless && (
@@ -227,7 +317,7 @@ export function UploadCard() {
                     type="date"
                     value={summaryDay}
                     max={todayISO()}
-                    onChange={(e) => pickSummaryDay(e.target.value, dateless.subjects)}
+                    onChange={(e) => { pickSummaryDay(e.target.value, dateless.subjects); changed() }}
                     className="num min-h-12 w-full max-w-xs rounded-lg border border-line bg-surface px-3 text-ink focus:border-focus focus:ring-2 focus:ring-focus/25 focus:outline-none"
                   />
                   {summaryDay && (
@@ -239,59 +329,54 @@ export function UploadCard() {
                 <LessonPlan
                   subjects={dateless.subjects}
                   plan={plan}
-                  onChange={setPlan}
+                  onChange={(p) => { setPlan(p); changed() }}
                   weekdayName={summaryDay ? DAY_NAMES[weekday(summaryDay)] : undefined}
                   fromTimetable={Boolean(timetable?.length)}
                 />
               </>
             )}
-            {exists && (
-              <p className="rounded-xl bg-yellow-tint px-3 py-2 text-yellow-text">
-                השבוע כבר הועלה. השמירה תחליף רק את הימים שבקבצים, בצבעים שבחרתם. שאר הימים יישארו כמו שהם.
-              </p>
-            )}
             {saveProblem && <ErrorNote>{saveProblem}</ErrorNote>}
-            {save.error && <ErrorNote>השמירה לא הצליחה. בדקו את החיבור ונסו שוב.</ErrorNote>}
-            <div className="flex flex-wrap gap-3">
-              <Button
-                size="lg"
-                disabled={save.isPending || !allPicked}
-                onClick={() => {
-                  let ready
-                  try {
-                    ready = finished()
-                  } catch (err) {
-                    setSaveProblem(message(err))
-                    return
-                  }
-                  setSaveProblem(null)
-                  const saved = ready
-                  save.mutate(saved, {
-                    onSuccess: () => {
-                      if (dateless) {
-                        // The plan becomes the class timetable for this weekday.
-                        const wd = weekday(summaryDay)
-                        api
-                          .saveLessonPlan(cls.id, wd, timetableAfter(plan, timetable))
-                          .then(() => qc.invalidateQueries({ queryKey: keys.lessonPlan(cls.id, wd) }))
-                          .catch(() => toast('הסימונים נשמרו, אבל מערכת השעות לא נשמרה. בהעלאה הבאה יהיה צריך לסדר שוב.'))
-                        toast(`יום ${dayName(summaryDay)} ${dayMonth(summaryDay)} נשמר`)
-                        navigate(`/?week=${saved.startsOn}&view=day&day=${summaryDay}`)
-                      } else {
-                        toast(`שבוע ${weekRange(saved.startsOn, saved.endsOn)} נשמר`)
-                        navigate(`/?week=${saved.startsOn}`)
+            {check.kind === 'loading' && <p className="text-ink-2">משווים עם מה שכבר שמור…</p>}
+            {check.kind === 'error' && <ErrorNote>{check.message}</ErrorNote>}
+            {save.error && !isStale(save.error) && <ErrorNote>השמירה לא הצליחה. בדקו את החיבור ונסו שוב.</ErrorNote>}
+            {check.kind === 'ready' ? (
+              <UploadReview
+                review={check.review}
+                answers={check.answers}
+                onAnswer={(id, a) => setCheck({ ...check, answers: { ...check.answers, [id]: a } })}
+                onAll={(to) => setCheck({ ...check, answers: to === 'keep' ? {} : fromFile(check.review) })}
+                saving={save.isPending}
+                onSave={() => store(check.week, check.review, check.answers)}
+                onCancel={cancel}
+              />
+            ) : (
+              picking && (
+                <div className="flex flex-wrap gap-3">
+                  <Button
+                    size="lg"
+                    disabled={save.isPending || !allPicked || check.kind === 'loading'}
+                    onClick={async () => {
+                      let ready
+                      try {
+                        ready = finished()
+                      } catch (err) {
+                        setSaveProblem(message(err))
+                        return
                       }
-                      setState({ kind: 'idle' })
-                    },
-                  })
-                }}
-              >
-                {save.isPending ? 'שומרים…' : 'שמירה'}
-              </Button>
-              <Button variant="secondary" size="lg" onClick={() => setState({ kind: 'idle' })} disabled={save.isPending}>
-                ביטול
-              </Button>
-            </div>
+                      setSaveProblem(null)
+                      const review = await compare(ready)
+                      // Nothing to ask: save at once, as before.
+                      if (review && review.questions.length === 0) store(ready, review, {})
+                    }}
+                  >
+                    {save.isPending ? 'שומרים…' : 'שמירה'}
+                  </Button>
+                  <Button variant="secondary" size="lg" onClick={cancel} disabled={save.isPending}>
+                    ביטול
+                  </Button>
+                </div>
+              )
+            )}
           </div>
         )}
       </div>

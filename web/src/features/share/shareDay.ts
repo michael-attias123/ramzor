@@ -36,6 +36,11 @@ function cardNode(card: DayCard) {
     }
   }
   if (chips.childElementCount) root.append(chips)
+  if (card.notes.length) {
+    const notes = el('div', `margin-top:12px;font-size:15px;color:${INK_2};display:flex;flex-direction:column;gap:2px`)
+    for (const n of card.notes) notes.append(el('div', '', n))
+    root.append(notes)
+  }
 
   const foot = el('div', `display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;padding-top:12px;border-top:1px solid ${LINE}`)
   foot.append(el('div', `font-size:15px;color:${INK_2}`, card.summary))
