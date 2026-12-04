@@ -1,11 +1,13 @@
 import { supabase, unwrap } from '@/lib/supabase'
-import type { ClassRow } from '@/features/class/api'
+import type { ClassRow, SchoolRole } from '@/features/class/api'
 
 /** admin_list_users(): every user, for a manager. */
 export interface UserRow {
   user_id: string
   username: string
   is_admin: boolean
+  /** A school role: every class, read only. Null for a teacher. */
+  role: SchoolRole | null
   last_sign_in_at: string | null
   classes: ClassRow[]
 }
@@ -21,6 +23,11 @@ export async function listClasses(): Promise<ClassRow[]> {
 /** Gives the user the class with this name, creating it if it is new. */
 export async function grantClass(userId: string, className: string): Promise<void> {
   unwrap(await supabase.rpc('admin_grant_class', { p_user_id: userId, p_class_name: className }))
+}
+
+/** Gives a user a school role, or (null) makes them a teacher only. */
+export async function setRole(userId: string, role: SchoolRole | null): Promise<void> {
+  unwrap(await supabase.rpc('admin_set_role', { p_user_id: userId, p_role: role }))
 }
 
 export async function revokeClass(userId: string, classId: string): Promise<void> {
@@ -42,8 +49,9 @@ async function callAdmin(body: Record<string, unknown>): Promise<void> {
   throw new Error('אין חיבור לשרת. בדקו את החיבור לאינטרנט ונסו שוב.')
 }
 
-export const createUser = (username: string, password: string, className: string) =>
-  callAdmin({ action: 'create', username, password, className })
+/** A teacher needs a class; a school role may have none (they see every class). */
+export const createUser = (username: string, password: string, className: string, role: SchoolRole | null) =>
+  callAdmin({ action: 'create', username, password, className, role })
 
 export const setPassword = (userId: string, password: string) => callAdmin({ action: 'set_password', userId, password })
 

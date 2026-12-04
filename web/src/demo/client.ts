@@ -16,7 +16,14 @@ export function isClassTeacher(classId: unknown): boolean {
 // Every table: "using (is_class_teacher(class_id)) with check (...)".
 const classOf = (table: string, row: Row) => (table === 'classes' ? row.id : row.class_id)
 // The grants: teachers cannot write classes or class_teachers.
-const READ_ONLY = ['classes', 'class_teachers', 'users', 'app_admins']
+const READ_ONLY = ['classes', 'class_teachers', 'users', 'app_admins', 'school_roles']
+
+/** public.can_view_school(): a school role (principal, counselor) reads every class. */
+export function canViewSchool(): boolean {
+  return isSignedIn() && db.school_roles.some((r) => r.user_id === currentUserId())
+}
+// The tables with a "<table>_school_view" select policy.
+const SCHOOL_VIEW = ['classes', 'class_teachers', 'students', 'weeks', 'week_students', 'marks', 'class_settings', 'day_colors', 'lesson_plans', 'other_group_lessons', 'mark_batches']
 // national_id has no use in the UI; the demo refuses to hand it out, as a reminder.
 const HIDDEN_COLUMNS: Record<string, string[]> = { students: ['national_id'] }
 
@@ -106,7 +113,7 @@ class Query implements PromiseLike<Result> {
   private run(): unknown {
     const rows = db[this.table]
     if (!rows) throw new Error(`Could not find the table 'public.${this.table}'`)
-    const visible = (r: Row) => isClassTeacher(classOf(this.table, r))
+    const visible = (r: Row) => isClassTeacher(classOf(this.table, r)) || (this.op === 'select' && SCHOOL_VIEW.includes(this.table) && canViewSchool())
     const matches = (r: Row) => visible(r) && this.filters.every((f) => f(r))
     const check = (r: Row) => {
       if (!isClassTeacher(classOf(this.table, r))) {
@@ -239,14 +246,15 @@ function adminUsers(body: Record<string, unknown>): { status: number; error?: st
       const problem = usernameProblem(username) ?? passwordProblem(body.password)
       if (problem) return { status: 400, error: problem }
       if (db.users.some((u) => u.username.toLowerCase() === username.toLowerCase())) return { status: 409, error: 'כבר יש משתמש בשם הזה.' }
+      const role = body.role == null || body.role === '' ? null : String(body.role)
+      if (role !== null && role !== 'principal' && role !== 'counselor') return { status: 400, error: 'בקשה לא תקינה.' }
+      const className = String(body.className ?? '').trim()
+      if (className.length > 40) return { status: 400, error: 'שם הכיתה ארוך מדי (עד 40 תווים).' }
+      if (!className && !role) return { status: 400, error: 'צריך לבחור כיתה.' }
       const id = crypto.randomUUID()
       db.users.push({ id, username, last_sign_in_at: null })
-      try {
-        addClassTeacher(id, String(body.className ?? ''))
-      } catch {
-        db.users = db.users.filter((u) => u.id !== id)
-        return { status: 400, error: 'צריך לבחור כיתה (עד 40 תווים).' }
-      }
+      if (role) db.school_roles.push({ user_id: id, role, granted_by: currentUserId(), created_at: new Date().toISOString() })
+      if (className) addClassTeacher(id, className)
       return { status: 200 }
     }
     case 'set_password': {
@@ -259,6 +267,7 @@ function adminUsers(body: Record<string, unknown>): { status: number; error?: st
       db.users = db.users.filter((u) => u.id !== body.userId)
       db.class_teachers = db.class_teachers.filter((t) => t.user_id !== body.userId)
       db.app_admins = db.app_admins.filter((a) => a.user_id !== body.userId)
+      db.school_roles = db.school_roles.filter((r) => r.user_id !== body.userId)
       return { status: 200 }
     }
     default:

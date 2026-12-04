@@ -806,4 +806,103 @@ end;
 $$;
 reset role;
 
+-- School roles: a principal or counselor reads every class, writes none -------
+insert into auth.users (id, email) values
+  ('00000000-0000-0000-0000-00000000000d', 'principal@ramzor.local');
+do $$
+begin
+  assert not has_function_privilege('anon', 'public.admin_set_role(uuid, text)', 'execute'), 'anon can execute admin_set_role';
+  assert not has_function_privilege('anon', 'public.my_access()', 'execute'), 'anon can execute my_access';
+  assert not has_table_privilege('authenticated', 'public.school_roles', 'insert'), 'users can give themselves a school role';
+end;
+$$;
+
+set role authenticated;
+-- Only a manager gives a role.
+select public.test_login('00000000-0000-0000-0000-00000000000b');
+do $$
+begin
+  begin
+    perform public.admin_set_role('00000000-0000-0000-0000-00000000000b', 'principal');
+    raise exception 'a teacher gave a school role';
+  exception when insufficient_privilege then null;
+  end;
+end;
+$$;
+select public.test_login('00000000-0000-0000-0000-00000000000a');
+do $$
+begin
+  begin
+    perform public.admin_set_role('00000000-0000-0000-0000-00000000000d', 'janitor');
+    raise exception 'an unknown role accepted';
+  exception when invalid_parameter_value then null;
+  end;
+  perform public.admin_set_role('00000000-0000-0000-0000-00000000000d', 'principal');
+  assert (select role from public.admin_list_users() where user_id = '00000000-0000-0000-0000-00000000000d') = 'principal',
+    'the role is not listed';
+end;
+$$;
+
+-- Before the role: nothing. With it: every class, read only.
+select public.test_login('00000000-0000-0000-0000-00000000000d');
+do $$
+declare
+  v_access jsonb := public.my_access();
+  v_marks int;
+begin
+  assert v_access ->> 'role' = 'principal' and not (v_access ->> 'is_admin')::boolean and v_access -> 'teaches' = '[]'::jsonb,
+    format('my_access: %s', v_access);
+  assert exists (select 1 from public.classes where id = '00000000-0000-0000-0000-0000000000a1'), 'the principal can''t see class A';
+  assert exists (select 1 from public.classes where id = '00000000-0000-0000-0000-0000000000b1'), 'the principal can''t see class B';
+  select count(*) into v_marks from public.marks;
+  assert v_marks > 0, 'the principal sees no marks';
+  assert exists (select 1 from public.mark_batches), 'the principal sees no upload history';
+  -- Writes: refused, by RLS and by every write function.
+  begin
+    insert into public.weeks (class_id, starts_on, ends_on) values ('00000000-0000-0000-0000-0000000000a1', '2027-05-02', '2027-05-08');
+    raise exception 'the principal created a week';
+  exception when insufficient_privilege then null;
+  end;
+  update public.marks set color = 'green' where color = 'red';
+  delete from public.marks;
+  assert (select count(*) from public.marks) = v_marks, 'the principal changed marks';
+  update public.class_settings set red_min_red = 9;
+  assert not exists (select 1 from public.class_settings where red_min_red = 9), 'the principal changed the thresholds';
+  begin
+    perform public.set_mark('00000000-0000-0000-0000-0000000000a1', (select id from public.students limit 1), '2027-02-08', 2, 'red');
+    raise exception 'the principal marked a lesson';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.delete_day('00000000-0000-0000-0000-0000000000a1', '2027-02-15');
+    raise exception 'the principal deleted a day';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.apply_import('00000000-0000-0000-0000-0000000000a1', '[]', array['2027-02-07']::date[], '[]');
+    raise exception 'the principal uploaded';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.admin_list_users();
+    raise exception 'the principal manages users';
+  exception when insufficient_privilege then null;
+  end;
+  -- Absences read for any student.
+  perform public.student_absences('00000000-0000-0000-0000-0000000000a1', (select id from public.students limit 1));
+end;
+$$;
+
+-- The role taken away: back to nothing.
+select public.test_login('00000000-0000-0000-0000-00000000000a');
+select public.admin_set_role('00000000-0000-0000-0000-00000000000d', null);
+select public.test_login('00000000-0000-0000-0000-00000000000d');
+do $$
+begin
+  assert not exists (select 1 from public.classes), 'a user whose role was taken away still sees classes';
+  assert not exists (select 1 from public.marks), 'a user whose role was taken away still sees marks';
+end;
+$$;
+reset role;
+
 \echo 'db_test: all checks passed'

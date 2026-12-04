@@ -24,9 +24,10 @@ function AppRoutes() {
           <>
             <Route index element={<ClassPage />} />
             <Route path="student/:studentId" element={<StudentPage />} />
-            <Route path="mark" element={<MarkPage />} />
             <Route path="report" element={<ReportPage />} />
-            <Route path="manage" element={<SettingsPage />} />
+            {/* Marking and class management change data: teachers of the class only. */}
+            {cls.canEdit && <Route path="mark" element={<MarkPage />} />}
+            {cls.canEdit && <Route path="manage" element={<SettingsPage />} />}
           </>
         )}
         {isAdmin && <Route path="users" element={<UsersPage />} />}

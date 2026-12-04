@@ -1,8 +1,8 @@
 import { useId, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Eye, EyeOff, KeyRound, Plus, Trash2, UserPlus, X } from 'lucide-react'
+import { ChevronDown, Eye, EyeOff, KeyRound, Plus, Trash2, UserPlus, X } from 'lucide-react'
 import { useAccount } from '@/app/ClassContext'
-import type { ClassRow } from '@/features/class/api'
+import type { ClassRow, SchoolRole } from '@/features/class/api'
 import { Button } from '@/components/ui/Button'
 import { ConfirmButton } from '@/components/ui/ConfirmButton'
 import { Field } from '@/components/ui/Field'
@@ -12,6 +12,32 @@ import { relativeDay, todayISO } from '@/lib/dates'
 import * as api from './api'
 
 const MIN_PASSWORD = 8
+
+/** The roles a manager gives. A school role sees every class and changes none it doesn't teach. */
+const ROLES: { value: SchoolRole | ''; label: string; hint: string }[] = [
+  { value: '', label: 'מורה', hint: 'רואים ומשנים רק את הכיתות שלהם' },
+  { value: 'principal', label: 'הנהלה', hint: 'רואים את כל הכיתות, בלי לשנות' },
+  { value: 'counselor', label: 'ייעוץ', hint: 'רואים את כל הכיתות, בלי לשנות' },
+]
+export const ROLE_LABEL: Record<SchoolRole, string> = { principal: 'הנהלה', counselor: 'ייעוץ' }
+
+/** The role as a native select, styled like the fields. */
+function RoleSelect({ id, value, onChange, disabled }: { id: string; value: SchoolRole | ''; onChange: (r: SchoolRole | '') => void; disabled?: boolean }) {
+  return (
+    <span className="relative flex">
+      <select
+        id={id}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value as SchoolRole | '')}
+        className="min-h-12 w-full cursor-pointer appearance-none rounded-lg border border-line bg-surface ps-4 pe-10 text-ink focus:border-focus focus:ring-2 focus:ring-focus/25 focus:outline-none disabled:opacity-55"
+      >
+        {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+      </select>
+      <ChevronDown size={18} aria-hidden className="pointer-events-none absolute inset-y-0 end-3 my-auto text-ink-2" />
+    </span>
+  )
+}
 
 const keys = {
   all: ['admin'] as const,
@@ -74,17 +100,20 @@ function NewUser({ classes }: { classes: ClassRow[] }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [className, setClassName] = useState('')
+  const [role, setRole] = useState<SchoolRole | ''>('')
   const [error, setError] = useState<string | null>(null)
   const listId = useId()
+  const roleId = useId()
   const refresh = useRefresh()
   const toast = useToast()
   const create = useMutation({
-    mutationFn: () => api.createUser(username.trim(), password, className.trim()),
+    mutationFn: () => api.createUser(username.trim(), password, className.trim(), role || null),
     onSuccess: async () => {
       toast(`המשתמש ${username.trim()} נוצר`)
       setUsername('')
       setPassword('')
       setClassName('')
+      setRole('')
       setError(null)
       await refresh()
     },
@@ -96,7 +125,7 @@ function NewUser({ classes }: { classes: ClassRow[] }) {
     if (!username.trim()) return setError('צריך לכתוב שם משתמש.')
     const problem = passwordProblem(password)
     if (problem) return setError(problem)
-    if (!className.trim()) return setError('צריך לבחור כיתה.')
+    if (!className.trim() && !role) return setError('צריך לבחור כיתה.')
     create.mutate()
   }
 
@@ -120,13 +149,18 @@ function NewUser({ classes }: { classes: ClassRow[] }) {
           <PasswordField value={password} onChange={setPassword} hint={`לפחות ${MIN_PASSWORD} תווים`} />
           <Field
             label="כיתה"
-            hint="כיתה קיימת, או שם לכיתה חדשה"
+            hint={role ? 'לא חובה: רק כיתה שהם גם מלמדים בה' : 'כיתה קיימת, או שם לכיתה חדשה'}
             list={listId}
             autoComplete="off"
             value={className}
             onChange={(e) => setClassName(e.target.value)}
           />
           <ClassOptions id={listId} classes={classes} />
+        </div>
+        <div className="flex flex-col gap-1.5 sm:max-w-xs">
+          <label htmlFor={roleId} className="font-medium">תפקיד</label>
+          <RoleSelect id={roleId} value={role} onChange={setRole} />
+          <p className="text-[0.95rem] text-ink-2">{ROLES.find((r) => r.value === role)!.hint}</p>
         </div>
         {error && <ErrorNote>{error}</ErrorNote>}
         <div>
@@ -142,11 +176,18 @@ function NewUser({ classes }: { classes: ClassRow[] }) {
 
 /** Which users can open each class: they all see and edit the same data. */
 function ClassesOverview({ classes, users }: { classes: ClassRow[]; users: api.UserRow[] }) {
+  const everyClass = users.filter((u) => u.role)
   return (
     <Section
       title="מי משתמש בכל כיתה"
       description="כל המשתמשים של אותה כיתה רואים את אותם נתונים, וכל שינוי של אחד מהם מופיע אצל כולם."
     >
+      {everyClass.length > 0 && (
+        <p className="mb-3 rounded-xl bg-sunk px-3 py-2">
+          <span className="font-semibold">רואים את כל הכיתות, בלי לשנות: </span>
+          {everyClass.map((u, i) => <span key={u.user_id}>{i > 0 && ', '}<bdi>{u.username}</bdi> ({ROLE_LABEL[u.role!]})</span>)}
+        </p>
+      )}
       {classes.length === 0 ? (
         <p className="text-ink-2">עוד אין כיתות. הן נוצרות כשנותנים כיתה למשתמש.</p>
       ) : (
@@ -179,8 +220,18 @@ function UserItem({ user, classes, isMe }: { user: api.UserRow; classes: ClassRo
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const listId = useId()
+  const roleId = useId()
   const refresh = useRefresh()
   const toast = useToast()
+
+  const changeRole = useMutation({
+    mutationFn: (role: SchoolRole | null) => api.setRole(user.user_id, role),
+    onSuccess: async (_, role) => {
+      toast(role ? `${user.username}: ${ROLE_LABEL[role]}, רואים את כל הכיתות` : `${user.username}: מורה`)
+      await refresh()
+    },
+    onError: () => setError('לא הצלחנו לשנות את התפקיד. נסו שוב.'),
+  })
 
   const open = (p: 'class' | 'password') => {
     setPanel((cur) => (cur === p ? null : p))
@@ -225,13 +276,16 @@ function UserItem({ user, classes, isMe }: { user: api.UserRow; classes: ClassRo
         <p className="flex flex-wrap items-baseline gap-2">
           <bdi className="text-lg font-semibold">{user.username}</bdi>
           {user.is_admin && <span className="rounded-full bg-action/10 px-2.5 py-0.5 text-[0.9rem] font-medium text-action">הרשאת ניהול</span>}
+          {user.role && <span className="rounded-full bg-sunk px-2.5 py-0.5 text-[0.9rem] font-medium text-ink">{ROLE_LABEL[user.role]}</span>}
           {isMe && <span className="text-ink-2">(המשתמש שלכם)</span>}
         </p>
         <p className="text-[0.95rem] text-ink-2">{lastSeen(user.last_sign_in_at)}</p>
       </div>
 
       <ul aria-label={`הכיתות של ${user.username}`} className="flex flex-wrap gap-2">
-        {user.classes.length === 0 && <li className="text-ink-2">אין כיתות. בלי כיתה אי אפשר לראות נתונים.</li>}
+        {user.classes.length === 0 && (
+          <li className="text-ink-2">{user.role ? 'רואים את כל הכיתות, בלי לשנות. אפשר לתת כיתה שהם גם מלמדים בה.' : 'אין כיתות. בלי כיתה אי אפשר לראות נתונים.'}</li>
+        )}
         {user.classes.map((c) => (
           <li key={c.id} className="flex min-h-11 items-center gap-1 rounded-full border border-line bg-sunk ps-3.5 pe-1">
             <span>כיתה {c.name}</span>
@@ -247,6 +301,13 @@ function UserItem({ user, classes, isMe }: { user: api.UserRow; classes: ClassRo
           </li>
         ))}
       </ul>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <label htmlFor={roleId} className="font-medium">תפקיד</label>
+        <div className="min-w-40">
+          <RoleSelect id={roleId} value={user.role ?? ''} disabled={changeRole.isPending} onChange={(r) => changeRole.mutate(r || null)} />
+        </div>
+      </div>
 
       <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         <Button variant="secondary" className="whitespace-nowrap px-2.5 sm:px-4" aria-expanded={panel === 'class'} onClick={() => open('class')}>
@@ -337,7 +398,7 @@ export function UsersPage() {
       ) : (
         <>
           <ClassesOverview classes={classList} users={userList} />
-          <Section title="משתמשים" description={<>כאן קובעים לאילו כיתות יש לכל משתמש גישה. <span className="num">{userList.length}</span> משתמשים.</>}>
+          <Section title="משתמשים" description={<>כאן קובעים את התפקיד והכיתות של כל משתמש. מורים רואים ומשנים את הכיתות שלהם; הנהלה וייעוץ רואים את כל הכיתות בלי לשנות. <span className="num">{userList.length}</span> משתמשים.</>}>
             <ul className="-my-4 divide-y divide-line">
               {userList.map((u) => <UserItem key={u.user_id} user={u} classes={classList} isMe={u.user_id === userId} />)}
             </ul>

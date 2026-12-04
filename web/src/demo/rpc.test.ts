@@ -1,5 +1,5 @@
 import { db, setSignedIn } from './store'
-import { addClassTeacher, adminListUsers, applyImport, deleteDay, importWeek, isAdmin, matchStudents, setDayColor, setMark, undoBatch } from './rpc'
+import { addClassTeacher, adminListUsers, adminSetRole, applyImport, deleteDay, importWeek, isAdmin, matchStudents, myAccess, setDayColor, setMark, undoBatch } from './rpc'
 import { demoClient } from './client'
 import { DEMO_CLASS, createEmptyClass } from './seed'
 
@@ -262,5 +262,34 @@ describe('demo apply_import, delete_day and undo_batch', () => {
     setSignedIn(false)
     expect(() => applyImport(base())).toThrow(expect.objectContaining({ code: '42501' }))
     expect(() => deleteDay({ p_class_id: DEMO_CLASS, p_day: '2027-03-09' })).toThrow(expect.objectContaining({ code: '42501' }))
+  })
+})
+
+describe('demo school roles', () => {
+  beforeEach(() => setSignedIn(true))
+
+  it('a school role reads every class, read only, and the manager sets it', async () => {
+    Object.assign(db, createEmptyClass('ח1'))
+    db.app_admins = [{ user_id: db.class_teachers[0].user_id }]
+    db.users = [{ id: db.class_teachers[0].user_id, username: 'מנהל', last_sign_in_at: null }]
+    const me = db.class_teachers[0].user_id
+    // Another class this user doesn't teach.
+    db.users.push({ id: 'other', username: 'אחר', last_sign_in_at: null })
+    const other = addClassTeacher('other', 'ח2')
+    const before = await demoClient.from('classes').select('id')
+    expect((before.data as { id: string }[]).map((c) => c.id)).not.toContain(other)
+
+    adminSetRole({ p_user_id: me, p_role: 'principal' })
+    expect(myAccess()).toMatchObject({ role: 'principal', is_admin: true, teaches: [db.classes[0].id] })
+    const after = await demoClient.from('classes').select('id')
+    expect((after.data as { id: string }[]).map((c) => c.id)).toContain(other)
+    // Read only: writes to the other class are refused.
+    const write = await demoClient.from('class_settings').upsert({ class_id: other, red_min_red: 9 })
+    expect(write.error).not.toBeNull()
+    expect(() => setMark({ p_class_id: other, p_student_id: 'x', p_day: '2026-12-01', p_lesson: 1, p_color: 'red' })).toThrow('not a teacher')
+
+    expect(() => adminSetRole({ p_user_id: me, p_role: 'janitor' })).toThrow('unknown role')
+    adminSetRole({ p_user_id: me, p_role: null })
+    expect(myAccess().role).toBeNull()
   })
 })

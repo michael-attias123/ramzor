@@ -90,7 +90,7 @@ export function StudentPage() {
       {view === 'day' ? (
         <Section
           title={`הסימונים ביום ${dayName(day)}`}
-          description="בחירה בצבע מסמנת את השיעור, ובחירה נוספת מוחקת. נשמר מיד."
+          description={cls.canEdit ? 'בחירה בצבע מסמנת את השיעור, ובחירה נוספת מוחקת. נשמר מיד.' : 'צפייה בלבד: את הסימונים משנים המורים של הכיתה.'}
         >
           <div className="flex flex-col gap-4">
             <DayTabs startsOn={week.starts_on} value={day} onChange={setDay} marked={new Set(thisWeek.flatMap((m) => (m.day ? [m.day] : [])))} />
@@ -109,7 +109,7 @@ export function StudentPage() {
                 })}
               />
             )}
-            <DayLessons weekId={week.id} studentId={student.id} studentName={student.full_name} day={day} marks={thisWeek} canMark={day <= todayISO()} absent={absentOn(day)} absentRows={weekAbsent.filter((a) => a.student_id === student.id)} />
+            <DayLessons weekId={week.id} studentId={student.id} studentName={student.full_name} day={day} marks={thisWeek} canMark={day <= todayISO()} readOnly={!cls.canEdit} absent={absentOn(day)} absentRows={weekAbsent.filter((a) => a.student_id === student.id)} />
           </div>
         </Section>
       ) : (

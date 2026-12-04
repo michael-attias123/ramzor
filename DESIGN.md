@@ -385,8 +385,11 @@ Under the upload preview: one line of what is new ("58 סימונים חדשים
 ### Deleting a day
 A quiet slate "מחיקת היום" (trash icon) at the end of the daily view's action row, red text on hover. It opens a native dialog: a bottom sheet on a phone (top corners 12px), a centered card from sm up, over a 40% black backdrop. Title "מחיקת יום שלישי, 01/12", the exact count in slate, a bordered checkbox row, then the danger button (disabled until ticked) above a secondary "ביטול" that has focus.
 
+### Read only
+On a class the user doesn't teach (a school role), a sunken-gray "צפייה בלבד" pill with an eye icon follows the class name in the app bar ("צפייה" on a phone); the סימון and ניהול כיתה tabs are gone, and so are "סימון שיעור" and "מחיקת היום". The student's day shows each lesson's mark as a status pill ("אין סימון" in quiet ink) and the day color without the override buttons.
+
 ### Users (managers)
-Three sections: a new-user form (three fields in a row from sm up), "מי משתמש בכל כיתה" (one line per class: name, then its users), and the user list. Each user: name, a "הרשאת ניהול" pill for managers, the last sign-in in slate; their classes as round chips with a 36px remove button; then "הוספת כיתה" and "סיסמה חדשה" (two columns on a phone), each opening a small inline form, and a two-tap "מחיקת המשתמש". Class fields suggest existing classes and accept a new name.
+Three sections: a new-user form (three fields in a row from sm up, then a "תפקיד" select: מורה, הנהלה, ייעוץ, with a hint under it), "מי משתמש בכל כיתה" (a sunken line naming who sees every class, then one line per class: name, then its users), and the user list. Each user: name, a "הרשאת ניהול" pill for managers and a sunken role pill (הנהלה, ייעוץ), the last sign-in in slate; a "תפקיד" select that saves on change; their classes as round chips with a 36px remove button; then "הוספת כיתה" and "סיסמה חדשה" (two columns on a phone), each opening a small inline form, and a two-tap "מחיקת המשתמש". Class fields suggest existing classes and accept a new name.
 
 ### Toast
 A dark housing-colored chip at the bottom center, 12px radius, white text with a green check, announced politely to screen readers. After a save or a delete it carries "ביטול" (light blue text, 44px) and stays 10 seconds. It slides up 8px and fades in over 260ms (`cubic-bezier(0.16, 1, 0.3, 1)`) only when the user has not asked for reduced motion, and leaves after 4 seconds.

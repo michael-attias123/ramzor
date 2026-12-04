@@ -2,7 +2,7 @@
 // match_students and set_mark (supabase/migrations/) for the demo build. Keep the guards and behaviour in step with the SQL.
 import { addDays, weekday, weekStart } from '@/lib/dates'
 import { absences, type OtherGroupRow } from '@/lib/absence'
-import { isClassTeacher } from './client'
+import { canViewSchool, isClassTeacher } from './client'
 import { currentUserId, db, nextId, uuid, type Row } from './store'
 import { DEFAULT_SETTINGS } from './seed'
 
@@ -214,7 +214,8 @@ export function setDayColor(args: Record<string, unknown>): null {
 export function studentAbsences(args: Record<string, unknown>): { day: string; lessons: number }[] {
   const classId = args.p_class_id as string
   const studentId = args.p_student_id as string
-  if (!isClassTeacher(classId)) return []
+  // Security invoker: a teacher of the class, or a school role, reads it.
+  if (!isClassTeacher(classId) && !canViewSchool()) return []
   const weeks = new Set(db.week_students.filter((r) => r.class_id === classId && r.student_id === studentId).map((r) => r.week_id))
   const rows = db.marks.filter((m) => m.class_id === classId && weeks.has(m.week_id))
   const marks = rows.filter((m) => m.color !== 'absent')
@@ -261,6 +262,7 @@ export function adminListUsers() {
       user_id: u.id,
       username: u.username,
       is_admin: db.app_admins.some((a) => a.user_id === u.id),
+      role: db.school_roles.find((r) => r.user_id === u.id)?.role ?? null,
       last_sign_in_at: u.last_sign_in_at,
       classes: db.class_teachers
         .filter((t) => t.user_id === u.id)
@@ -556,7 +558,31 @@ export function undoBatch(args: Record<string, unknown>) {
   return { batch_id: id }
 }
 
+/** public.my_access(): the signed-in user's school role, manager flag and the classes they teach. */
+export function myAccess() {
+  const me = currentUserId()
+  return {
+    role: db.school_roles.find((r) => r.user_id === me)?.role ?? null,
+    is_admin: isAdmin(),
+    teaches: db.class_teachers.filter((t) => t.user_id === me).map((t) => t.class_id),
+  }
+}
+
+/** public.admin_set_role(): a manager gives a school role, or (null) takes it away. */
+export function adminSetRole(args: Record<string, unknown>): null {
+  managersOnly()
+  const userId = args.p_user_id as string
+  const role = (args.p_role ?? null) as string | null
+  if (role !== null && role !== 'principal' && role !== 'counselor') throw new PgError('unknown role', '22023')
+  if (!db.users.some((u) => u.id === userId)) throw new PgError('no such user', 'P0002')
+  db.school_roles = db.school_roles.filter((r) => r.user_id !== userId)
+  if (role) db.school_roles.push({ user_id: userId, role, granted_by: currentUserId(), created_at: new Date().toISOString() })
+  return null
+}
+
 export const RPCS: Record<string, (args: Record<string, unknown>) => unknown> = {
+  my_access: myAccess,
+  admin_set_role: adminSetRole,
   match_students: matchStudents,
   apply_import: applyImport,
   delete_day: deleteDay,

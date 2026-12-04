@@ -37,7 +37,13 @@ export function ReportPage() {
   if (!week) {
     return (
       <p className="rounded-xl border border-dashed border-line bg-surface px-4 py-8 text-center text-ink-2">
-        עוד אין שבועות. <Link to="/manage#upload" className="font-medium text-action underline">העלו את הקבצים</Link> או סמנו שיעור, והדוח יופיע כאן.
+        {cls.canEdit ? (
+          <>
+            עוד אין שבועות. <Link to="/manage#upload" className="font-medium text-action underline">העלו את הקבצים</Link> או סמנו שיעור, והדוח יופיע כאן.
+          </>
+        ) : (
+          'עוד אין שבועות לכיתה הזו. כשהמורים של הכיתה יעלו את הקבצים, הדוח יופיע כאן.'
+        )}
       </p>
     )
   }

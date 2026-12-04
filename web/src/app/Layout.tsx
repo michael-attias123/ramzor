@@ -1,6 +1,6 @@
 import { useContext } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { ChevronDown, Users } from 'lucide-react'
+import { ChevronDown, Eye, Users } from 'lucide-react'
 import { demoTools, isDemo } from '@/lib/supabase'
 import { cn } from '@/lib/cn'
 import { ClassContext, useAccount } from './ClassContext'
@@ -86,14 +86,21 @@ export function Layout() {
             <p className="shrink-0 text-xl font-semibold">רמזור</p>
             {cls && <span aria-hidden className="h-5 w-px shrink-0 bg-line" />}
             <ClassName />
+            {cls && !cls.canEdit && (
+              <span className="flex min-h-8 shrink-0 items-center gap-1.5 rounded-full bg-sunk px-2.5 text-[0.9rem] font-medium text-ink-2">
+                <Eye size={16} aria-hidden />
+                <span className="sr-only sm:not-sr-only">צפייה בלבד</span>
+                <span className="sm:hidden" aria-hidden>צפייה</span>
+              </span>
+            )}
             {isAdmin && <UsersLink />}
           </div>
           {cls ? (
             <nav aria-label="ראשי" className="-mb-px flex gap-1">
               <Tab to="/">הכיתה</Tab>
-              <Tab to="/mark">סימון</Tab>
+              {cls.canEdit && <Tab to="/mark">סימון</Tab>}
               <Tab to="/report">דוח יומי</Tab>
-              <Tab to="/manage">ניהול כיתה</Tab>
+              {cls.canEdit && <Tab to="/manage">ניהול כיתה</Tab>}
             </nav>
           ) : (
             <div className="h-2" />
