@@ -24,7 +24,7 @@ const TEXT: Record<Color, string> = { red: 'text-red-text', yellow: 'text-yellow
  */
 export function ReportPage() {
   const cls = useClass()
-  const { weeks, list, week, index, select } = useSelectedWeek()
+  const { weeks, slots, week, index, select } = useSelectedWeek()
   const { rows, weekMarks, weekAbsent, otherGroups, loading, error } = useClassWeek(week?.id, undefined)
   const { day, setDay } = useView(week?.starts_on, weekMarks.map((m) => m.day))
   const rule = useDayRule()
@@ -68,7 +68,7 @@ export function ReportPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <WeekSwitcher list={list} index={index} onSelect={select} subtitle={<>דוח יומי לכל הכיתה</>} />
+      <WeekSwitcher list={slots} index={index} onSelect={select} subtitle={<>דוח יומי לכל הכיתה</>} />
       <DayTabs startsOn={week.starts_on} value={day} onChange={setDay} marked={new Set(weekMarks.flatMap((m) => (m.day ? [m.day] : [])))} />
 
       {error ? (

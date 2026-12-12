@@ -26,8 +26,8 @@ const collator = new Intl.Collator('he')
 const uploadedOn = { format: (d: Date) => dayMonth(toISO(d)) }
 
 export function ClassPage() {
-  const { weeks, list, week, previous, index, select } = useSelectedWeek()
-  const { rows, weekMarks, weekAbsent, missed, previousCounts, loading, error } = useClassWeek(week?.id, previous?.id)
+  const { weeks, slots, span, week, previous, index, select } = useSelectedWeek({ thisWeek: true })
+  const { rows, weekMarks, weekAbsent, missed, previousCounts, loading, error } = useClassWeek(week?.id, week ? previous?.id : undefined)
   const { view, setView, day, setDay } = useView(week?.starts_on, weekMarks.map((m) => m.day))
   const dayRule = useDayRule()
   const { manual } = useDayColors(week?.id)
@@ -38,7 +38,15 @@ export function ClassPage() {
 
   if (weeks.isPending) return <p className="text-ink-2">טוען…</p>
   if (weeks.error) return <ErrorNote>לא הצלחנו לטעון את השבועות. בדקו את החיבור ונסו לרענן.</ErrorNote>
-  if (!week) return <FirstRun />
+  if (!span) return <FirstRun />
+  if (!week) {
+    return (
+      <div className="flex flex-col gap-5">
+        <WeekSwitcher list={slots} index={index} onSelect={select} />
+        <EmptyWeek />
+      </div>
+    )
+  }
 
   const counts = { red: 0, yellow: 0, green: 0 }
   for (const r of rows) counts[r.status]++
@@ -67,7 +75,7 @@ export function ClassPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <WeekSwitcher list={list} index={index} subtitle={subtitle} onSelect={(s) => { setFilter(null); select(s) }} />
+      <WeekSwitcher list={slots} index={index} subtitle={subtitle} onSelect={(s) => { setFilter(null); select(s) }} />
       <ViewToggle value={view} onChange={(v) => { setFilter(null); setView(v) }} />
       {daily && (
         <div className="flex flex-col gap-3">
@@ -339,6 +347,27 @@ function AbsenceChip({ label, spoken, order = 0 }: { label: ReactNode; spoken: s
       <span aria-hidden>{label}</span>
       <span className="sr-only">{spoken}</span>
     </span>
+  )
+}
+
+/** This week before anything was saved for it: the two ways to fill it. */
+function EmptyWeek() {
+  return (
+    <div className="flex flex-col items-center gap-4 rounded-xl border border-dashed border-line bg-surface px-6 py-10 text-center">
+      <p className="max-w-sm text-ink-2">
+        עוד אין סימונים לשבוע הזה. סמנו שיעור באפליקציה או העלו את הקבצים של השבוע, והכיתה תופיע כאן.
+      </p>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Link to="/mark" className={LINK_BUTTON}>
+          <PencilLine size={18} aria-hidden />
+          סימון שיעור
+        </Link>
+        <Link to="/manage#upload" className={LINK_BUTTON}>
+          <FileUp size={18} aria-hidden />
+          העלאת קבצים
+        </Link>
+      </div>
+    </div>
   )
 }
 

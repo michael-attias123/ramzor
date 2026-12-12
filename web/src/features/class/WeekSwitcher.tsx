@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { weekRange } from '@/lib/format'
-import type { WeekRow } from './api'
+import type { WeekSpan } from './hooks'
 
-/** Page title "שבוע 29/11–05/12" with arrows over the uploaded weeks. Newer is to the left (RTL). */
+/** Page title "שבוע 29/11–05/12" with arrows over the weeks of `list` (newest first). Newer is to the left (RTL). */
 export function WeekSwitcher({ list, index, onSelect, subtitle }: {
-  list: WeekRow[]
+  list: WeekSpan[]
   index: number
   onSelect: (startsOn: string) => void
   subtitle?: ReactNode
