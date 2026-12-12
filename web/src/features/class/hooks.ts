@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { DEFAULT_DAY_RULE, DEFAULT_THRESHOLDS, countMarks, emptyCounts, statusOf, trend, type Counts, type Settings, type Status, type Thresholds } from '@/lib/status'
 import { useClass } from '@/app/ClassContext'
 import type { Color } from '@/import/types'
-import { addDays, todayISO } from '@/lib/dates'
+import { addDays, todayISO, weekStart } from '@/lib/dates'
 import { absences, type Absences, type OtherGroupRow } from '@/lib/absence'
 import * as api from './api'
 
@@ -76,15 +76,30 @@ export function useStudents() {
   return useQuery({ queryKey: keys.students(id), queryFn: () => api.fetchStudents(id) })
 }
 
-/** The week in ?week=YYYY-MM-DD, else the latest one uploaded. */
-export function useSelectedWeek() {
+/** A week on the switcher: its days, whether or not anything was saved for it. */
+export type WeekSpan = Pick<api.WeekRow, 'starts_on' | 'ends_on'>
+
+/**
+ * The week in ?week=YYYY-MM-DD, else the latest one uploaded. With thisWeek
+ * (the class page), the current week is always on the switcher and is the
+ * default, even before anything was saved for it: then `span` is set and
+ * `week` is null. `list` holds only the saved weeks; `slots` is the switcher.
+ */
+export function useSelectedWeek({ thisWeek = false } = {}) {
   const weeks = useWeeks()
   const [params, setParams] = useSearchParams()
   const list = weeks.data ?? []
-  const wanted = params.get('week')
-  const index = Math.max(0, wanted ? list.findIndex((w) => w.starts_on === wanted) : 0)
-  const week = list[index] ?? null
-  const previous = list[index + 1] ?? null
+  const current = weekStart(todayISO())
+  const slots: WeekSpan[] =
+    thisWeek && list.length && !list.some((w) => w.starts_on === current)
+      ? [...list, { starts_on: current, ends_on: addDays(current, 6) }].sort((a, b) => b.starts_on.localeCompare(a.starts_on))
+      : list
+  const wanted = params.get('week') ?? (thisWeek ? current : null)
+  const index = Math.max(0, wanted ? slots.findIndex((w) => w.starts_on === wanted) : 0)
+  const span = slots[index] ?? null
+  const week = list.find((w) => w.starts_on === span?.starts_on) ?? null
+  // The newest saved week before this one (list is newest first).
+  const previous = span ? (list.find((w) => w.starts_on < span.starts_on) ?? null) : null
   const select = (startsOn: string) =>
     setParams(
       (p) => {
@@ -94,7 +109,7 @@ export function useSelectedWeek() {
       },
       { replace: true },
     )
-  return { weeks, list, week, previous, index, select }
+  return { weeks, list, slots, span, week, previous, index, select }
 }
 
 export interface StudentWeek {
