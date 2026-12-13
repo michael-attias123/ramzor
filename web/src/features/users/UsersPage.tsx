@@ -10,19 +10,16 @@ import { ErrorNote, Section } from '@/components/ui/Section'
 import { useToast } from '@/components/ui/Toast'
 import { relativeDay, todayISO } from '@/lib/dates'
 import * as api from './api'
+import { adminQueries } from './queries'
+import { accountQueries } from '@/features/class/queries'
 
 const MIN_PASSWORD = 8
 
-const keys = {
-  all: ['admin'] as const,
-  users: ['admin', 'users'] as const,
-  classes: ['admin', 'classes'] as const,
-}
 
 /** After any change: the lists here, and the manager's own classes in the header. */
 function useRefresh() {
   const qc = useQueryClient()
-  return () => Promise.all([qc.invalidateQueries({ queryKey: keys.all }), qc.invalidateQueries({ queryKey: ['my-classes'] })])
+  return () => Promise.all([qc.invalidateQueries({ queryKey: adminQueries.all }), qc.invalidateQueries({ queryKey: accountQueries.allClasses })])
 }
 
 function passwordProblem(password: string): string | null {
@@ -320,8 +317,8 @@ function UserItem({ user, classes, isMe }: { user: api.UserRow; classes: ClassRo
 
 export function UsersPage() {
   const { userId } = useAccount()
-  const users = useQuery({ queryKey: keys.users, queryFn: api.listUsers })
-  const classes = useQuery({ queryKey: keys.classes, queryFn: api.listClasses })
+  const users = useQuery(adminQueries.users())
+  const classes = useQuery(adminQueries.classes())
   const classList = classes.data ?? []
   const userList = users.data ?? []
   const failed = users.error || classes.error

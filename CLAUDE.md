@@ -3,7 +3,9 @@
 Traffic-light weekly behavior app for homeroom teachers. Hebrew, RTL, phone-first. Product truth: PRODUCT.md. Visual system: DESIGN.md.
 
 ## Layout
-- `web/`: React 19 + Vite 8 + Tailwind 4 + TanStack Query + React Router 7. `pnpm dev`, `pnpm dev:demo` (in-browser fake Supabase, invented data), `pnpm lint|typecheck|test|build|build:demo`.
+- `web/`: React 19 + Vite 8 + Tailwind 4 + TanStack Query + React Router 7. `pnpm dev`, `pnpm dev:demo` (in-browser fake Supabase, invented data), `pnpm lint|typecheck|test|build|build:demo`, `pnpm smoke` (after `build:demo`: walks the demo tab after tab in one session, fails on any crash; `web/scripts/smoke.mjs`).
+- Queries: built only in a `queries.ts` (`features/class/queries.ts`, `features/users/queries.ts`) with `queryOptions`, key and function together; lint refuses an inline `queryKey`. One key holds one shape of data: when a query returns something else, give it a new key (a key shared by an array and an object once blanked the marking page).
+- `web/src/app/CrashBoundary.tsx`: a page that throws shows one sentence and a reload button (around the page content, keyed by path, and around the whole app), never a blank screen.
 - `web/src/import/`: `parseWorkbook(rows)` (one export → typed file: the weekly table, the per-subject "ריכוז התנהגות" summary with or without its title, or the event detail "פירוט אירועי התנהגות", one row per event, any range of dates, explicit absences), `combineFiles()` (checks and merges an upload), `subjects.ts` (placing a summary's subjects on lessons, parallel groups, the weekday timetable) and `diff.ts` (an upload against what is saved: new, same, questions; the teacher's answers become `apply_import`'s lists). Pure; tested on `fixtures/` (invented; `scripts/make-fixtures.mjs`).
 - `read-excel-file` is patched (`web/patches/`): the school's untitled export names its only sheet "", which the library skipped.
 - `web/src/lib/status.ts`: the one status rule (thresholds), used by every view. Counts are aggregated in the client.
@@ -23,4 +25,5 @@ Traffic-light weekly behavior app for homeroom teachers. Hebrew, RTL, phone-firs
 - Status is never color alone: color + word + shape (octagon / triangle / circle).
 - Numbers and dates go in `<span class="num">`. Use logical CSS (`ms-`, `pe-`, `start-`).
 - Design work: the impeccable skill (`.claude/skills/impeccable`); read `reference/craft-floor.md` before UI edits; run `npx impeccable detect web/src`.
-- Checks before pushing: the web checks above and `./scripts/db-test.sh`.
+- Checks before pushing: the web checks above (with `pnpm smoke`) and `./scripts/db-test.sh`.
+- A new page or tab gets a step in `web/scripts/smoke.mjs`, in the order a teacher would reach it.

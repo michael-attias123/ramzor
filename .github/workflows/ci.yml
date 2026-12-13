@@ -32,6 +32,9 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: pnpm build:demo
+      # Walks the demo tab after tab and fails on any page crash (scripts/smoke.mjs).
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm smoke
 
   db:
     runs-on: ubuntu-latest

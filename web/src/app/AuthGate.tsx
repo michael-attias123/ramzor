@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Session } from '@supabase/supabase-js'
 import { isSupabaseConfigured, supabase } from '@/lib/supabase'
-import { fetchIsAdmin, fetchMyClasses } from '@/features/class/api'
+import { accountQueries } from '@/features/class/queries'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { Button } from '@/components/ui/Button'
 import { AccountContext, ClassContext, type Account } from './ClassContext'
@@ -46,8 +46,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [qc])
 
   const userId = session?.user.id
-  const classes = useQuery({ queryKey: ['my-classes', userId], queryFn: fetchMyClasses, enabled: Boolean(session) })
-  const isAdmin = useQuery({ queryKey: ['is-admin', userId], queryFn: fetchIsAdmin, enabled: Boolean(session) })
+  const classes = useQuery(accountQueries.classes(userId, Boolean(session)))
+  const isAdmin = useQuery(accountQueries.isAdmin(userId, Boolean(session)))
 
   const selectClass = useCallback(
     (id: string) => {

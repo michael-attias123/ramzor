@@ -13,6 +13,27 @@ export default tseslint.config(
     rules: {
       ...reactHooks.configs.recommended.rules,
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
+      // One key, one shape of data: queries are built only in a queries.ts,
+      // key and function together (features/class/queries.ts says why).
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "CallExpression[callee.name=/^use(Suspense)?Quer(y|ies)$/] > ObjectExpression > Property[key.name='queryKey']",
+          message: 'Build the query in a queries.ts with queryOptions, and pass that here.',
+        },
+        {
+          selector: "CallExpression[callee.property.name=/^(fetch|prefetch|ensure)Query(Data)?$/] > ObjectExpression > Property[key.name='queryKey']",
+          message: 'Build the query in a queries.ts with queryOptions, and pass that here.',
+        },
+        {
+          selector: "CallExpression[callee.name='queryOptions']",
+          message: 'queryOptions belongs in a queries.ts, so every key is defined in one place.',
+        },
+      ],
     },
+  },
+  {
+    files: ['**/queries.ts'],
+    rules: { 'no-restricted-syntax': 'off' },
   },
 )

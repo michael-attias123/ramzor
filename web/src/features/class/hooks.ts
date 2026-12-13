@@ -6,28 +6,14 @@ import type { Color } from '@/import/types'
 import { addDays, todayISO, weekStart } from '@/lib/dates'
 import { absences, type Absences, type OtherGroupRow } from '@/lib/absence'
 import * as api from './api'
+import { classQueries as q } from './queries'
 
-export const keys = {
-  all: (classId: string) => ['class', classId] as const,
-  thresholds: (classId: string) => ['class', classId, 'thresholds'] as const,
-  dayColors: (classId: string, weekId: string) => ['class', classId, 'day-colors', weekId] as const,
-  weeks: (classId: string) => ['class', classId, 'weeks'] as const,
-  students: (classId: string) => ['class', classId, 'students'] as const,
-  /** The colors alone (fetchMarks: an array). */
-  marks: (classId: string, weekIds: string[]) => ['class', classId, 'marks', ...weekIds] as const,
-  /** Colors and explicit absences apart (splitMarks: an object). A key of its own: sharing one with `marks` handed the marking page an object for an array. */
-  savedMarks: (classId: string, weekIds: string[]) => ['class', classId, 'saved-marks', ...weekIds] as const,
-  roster: (classId: string, weekIds: string[]) => ['class', classId, 'roster', ...weekIds] as const,
-  otherGroups: (classId: string, weekIds: string[]) => ['class', classId, 'other-groups', ...weekIds] as const,
-  lessonPlan: (classId: string, weekday: number) => ['class', classId, 'lesson-plan', weekday] as const,
-  student: (classId: string, studentId: string) => ['class', classId, 'student', studentId] as const,
-  latestBatch: (classId: string) => ['class', classId, 'latest-batch'] as const,
-}
+export { classQueries } from './queries'
 
 export function useSettings(): Settings {
   const { id } = useClass()
-  const q = useQuery({ queryKey: keys.thresholds(id), queryFn: () => api.fetchSettings(id) })
-  return q.data ?? { week: DEFAULT_THRESHOLDS, day: DEFAULT_DAY_RULE }
+  const settings = useQuery(q.settings(id))
+  return settings.data ?? { week: DEFAULT_THRESHOLDS, day: DEFAULT_DAY_RULE }
 }
 
 /** The weekly rule. */
@@ -43,18 +29,14 @@ export function useDayRule(): Thresholds {
 /** The day colors the teacher set by hand in one week, by "studentId|day". */
 export function useDayColors(weekId: string | undefined) {
   const { id } = useClass()
-  const q = useQuery({
-    queryKey: keys.dayColors(id, weekId ?? ''),
-    queryFn: () => api.fetchDayColors(id, weekId!),
-    enabled: !!weekId,
-  })
+  const colors = useQuery(q.dayColors(id, weekId))
   const pending = useMutationState({
     filters: { mutationKey: setDayColorKey(id), status: 'pending' },
     select: (m) => m.state.variables as api.SetDayColor,
   })
-  const manual = new Map<string, Color | null>((q.data ?? []).map((r) => [`${r.student_id}|${r.day}`, r.color]))
+  const manual = new Map<string, Color | null>((colors.data ?? []).map((r) => [`${r.student_id}|${r.day}`, r.color]))
   for (const p of pending) manual.set(`${p.studentId}|${p.day}`, p.color)
-  return { manual, isPending: !!weekId && q.isPending, error: q.error }
+  return { manual, isPending: !!weekId && colors.isPending, error: colors.error }
 }
 
 const setDayColorKey = (classId: string) => ['set-day-color', classId] as const
@@ -65,18 +47,18 @@ export function useSetDayColor() {
   return useMutation({
     mutationKey: setDayColorKey(id),
     mutationFn: (v: api.SetDayColor) => api.setDayColor(id, v),
-    onSettled: () => qc.invalidateQueries({ queryKey: keys.all(id) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: q.all(id) }),
   })
 }
 
 export function useWeeks() {
   const { id } = useClass()
-  return useQuery({ queryKey: keys.weeks(id), queryFn: () => api.fetchWeeks(id) })
+  return useQuery(q.weeks(id))
 }
 
 export function useStudents() {
   const { id } = useClass()
-  return useQuery({ queryKey: keys.students(id), queryFn: () => api.fetchStudents(id) })
+  return useQuery(q.students(id))
 }
 
 /** A week on the switcher: its days, whether or not anything was saved for it. */
@@ -132,10 +114,10 @@ export function useClassWeek(weekId: string | undefined, previousId: string | un
   const students = useStudents()
   const ids = [weekId, previousId].filter(Boolean) as string[]
   // Colors and explicit absences come together; a status counts only the colors.
-  const saved = useQuery({ queryKey: keys.savedMarks(id, ids), queryFn: async () => api.splitMarks(await api.fetchSavedMarks(id, ids)), enabled: ids.length > 0 })
+  const saved = useQuery(q.savedMarks(id, ids))
   const marks = { ...saved, data: saved.data?.marks }
-  const roster = useQuery({ queryKey: keys.roster(id, ids), queryFn: () => api.fetchRoster(id, ids), enabled: ids.length > 0 })
-  const groups = useQuery({ queryKey: keys.otherGroups(id, ids), queryFn: () => api.fetchOtherGroups(id, ids), enabled: ids.length > 0 })
+  const roster = useQuery(q.roster(id, ids))
+  const groups = useQuery(q.otherGroups(id, ids))
 
   const loading = students.isPending || (ids.length > 0 && (marks.isPending || roster.isPending || groups.isPending))
   const error = students.error ?? marks.error ?? roster.error ?? groups.error
@@ -182,19 +164,13 @@ export function useClassWeek(weekId: string | undefined, previousId: string | un
 
 export function useStudentHistory(studentId: string) {
   const { id } = useClass()
-  return useQuery({
-    queryKey: keys.student(id, studentId),
-    queryFn: async () => {
-      const [marks, roster] = await Promise.all([api.fetchStudentMarks(id, studentId), api.fetchStudentRoster(id, studentId)])
-      return { marks, weekIds: new Set(roster.map((r) => r.week_id)) }
-    },
-  })
+  return useQuery(q.studentHistory(id, studentId))
 }
 
 /** The lessons a student missed, per day, over their whole history (for the statistics). */
 export function useStudentAbsences(studentId: string) {
   const { id } = useClass()
-  return useQuery({ queryKey: [...keys.student(id, studentId), 'absences'], queryFn: () => api.fetchStudentAbsences(id, studentId) })
+  return useQuery(q.studentAbsences(id, studentId))
 }
 
 /** Saves an upload as the teacher approved it (apply_import); resolves to the batch id. */
@@ -203,7 +179,7 @@ export function useApplyImport() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (plan: api.ImportPlan) => api.applyImport(id, plan),
-    onSettled: () => qc.invalidateQueries({ queryKey: keys.all(id) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: q.all(id) }),
   })
 }
 
@@ -213,7 +189,7 @@ export function useDeleteDay() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (day: string) => api.deleteDay(id, day),
-    onSettled: () => qc.invalidateQueries({ queryKey: keys.all(id) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: q.all(id) }),
   })
 }
 
@@ -223,14 +199,14 @@ export function useUndoBatch() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (batchId: number) => api.undoBatch(batchId),
-    onSettled: () => qc.invalidateQueries({ queryKey: keys.all(id) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: q.all(id) }),
   })
 }
 
 /** The latest upload or day delete, while it can still be undone. */
 export function useLatestBatch() {
   const { id } = useClass()
-  return useQuery({ queryKey: keys.latestBatch(id), queryFn: () => api.fetchLatestBatch(id) })
+  return useQuery(q.latestBatch(id))
 }
 
 export function useDeleteWeek() {
@@ -238,7 +214,7 @@ export function useDeleteWeek() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (weekId: string) => api.deleteWeek(weekId),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.all(id) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: q.all(id) }),
   })
 }
 
@@ -247,23 +223,15 @@ export function useSaveThresholds() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ kind, rule }: { kind: 'week' | 'day'; rule: Thresholds }) => api.saveThresholds(id, kind, rule),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.thresholds(id) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: q.settings(id).queryKey }),
   })
 }
 
 /** Marks and roster of one week, for the marking page. */
 export function useWeekData(weekId: string | undefined, rosterWeekId: string | undefined) {
   const { id } = useClass()
-  const marks = useQuery({
-    queryKey: keys.marks(id, weekId ? [weekId] : []),
-    queryFn: () => api.fetchMarks(id, weekId ? [weekId] : []),
-    enabled: !!weekId,
-  })
-  const roster = useQuery({
-    queryKey: keys.roster(id, rosterWeekId ? [rosterWeekId] : []),
-    queryFn: () => api.fetchRoster(id, rosterWeekId ? [rosterWeekId] : []),
-    enabled: !!rosterWeekId,
-  })
+  const marks = useQuery(q.marks(id, weekId ? [weekId] : []))
+  const roster = useQuery(q.roster(id, rosterWeekId ? [rosterWeekId] : []))
   return { marks, roster }
 }
 
@@ -275,7 +243,7 @@ export function useSetMark() {
   return useMutation({
     mutationKey: setMarkKey(id),
     mutationFn: (m: api.SetMark) => api.setMark(id, m),
-    onSettled: () => qc.invalidateQueries({ queryKey: keys.all(id) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: q.all(id) }),
   })
 }
 

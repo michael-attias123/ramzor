@@ -2,6 +2,7 @@ import { useContext } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { ChevronDown, Users } from 'lucide-react'
 import { demoTools, isDemo } from '@/lib/supabase'
+import { CrashBoundary } from './CrashBoundary'
 import { cn } from '@/lib/cn'
 import { ClassContext, useAccount } from './ClassContext'
 
@@ -70,6 +71,7 @@ function UsersLink() {
 export function Layout() {
   const cls = useContext(ClassContext)
   const { isAdmin } = useAccount()
+  const { pathname } = useLocation()
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="border-b border-line bg-shell pt-safe text-shell-ink">
@@ -101,7 +103,9 @@ export function Layout() {
         </div>
       </header>
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 pt-6 pb-24">
-        <Outlet />
+        <CrashBoundary resetKey={pathname}>
+          <Outlet />
+        </CrashBoundary>
       </main>
     </div>
   )
