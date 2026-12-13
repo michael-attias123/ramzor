@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/Button'
 import { ErrorNote, Section } from '@/components/ui/Section'
 import { useToast } from '@/components/ui/Toast'
 import { useClass } from '@/app/ClassContext'
-import { keys, useApplyImport, useUndoBatch } from '@/features/class/hooks'
+import { classQueries, useApplyImport, useUndoBatch } from '@/features/class/hooks'
 import { studentKey, type ParsedWeek, type SubjectCounts } from '@/import/types'
 import { diff, defaultAnswer, resolve, uploadWeeks, type Answer, type Match, type Review } from '@/import/diff'
 import { isStale } from '@/lib/unwrap'
@@ -103,7 +103,7 @@ export function UploadCard() {
   async function timetableOf(day: string): Promise<PlanItem[] | null> {
     const wd = weekday(day)
     try {
-      return await qc.fetchQuery({ queryKey: keys.lessonPlan(cls.id, wd), queryFn: () => api.fetchLessonPlan(cls.id, wd) })
+      return await qc.fetchQuery(classQueries.lessonPlan(cls.id, wd))
     } catch {
       return null
     }
@@ -158,7 +158,7 @@ export function UploadCard() {
           const wd = weekday(summaryDay)
           api
             .saveLessonPlan(cls.id, wd, timetableAfter(plan, timetable))
-            .then(() => qc.invalidateQueries({ queryKey: keys.lessonPlan(cls.id, wd) }))
+            .then(() => qc.invalidateQueries({ queryKey: classQueries.lessonPlan(cls.id, wd).queryKey }))
             .catch(() => toast('הסימונים נשמרו, אבל מערכת השעות לא נשמרה. בהעלאה הבאה יהיה צריך לסדר שוב.'))
           toast(`יום ${dayName(summaryDay)} ${dayMonth(summaryDay)} נשמר`, undoIt)
           navigate(`/?week=${week.startsOn}&view=day&day=${summaryDay}`)
