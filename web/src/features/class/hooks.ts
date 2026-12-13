@@ -13,7 +13,10 @@ export const keys = {
   dayColors: (classId: string, weekId: string) => ['class', classId, 'day-colors', weekId] as const,
   weeks: (classId: string) => ['class', classId, 'weeks'] as const,
   students: (classId: string) => ['class', classId, 'students'] as const,
+  /** The colors alone (fetchMarks: an array). */
   marks: (classId: string, weekIds: string[]) => ['class', classId, 'marks', ...weekIds] as const,
+  /** Colors and explicit absences apart (splitMarks: an object). A key of its own: sharing one with `marks` handed the marking page an object for an array. */
+  savedMarks: (classId: string, weekIds: string[]) => ['class', classId, 'saved-marks', ...weekIds] as const,
   roster: (classId: string, weekIds: string[]) => ['class', classId, 'roster', ...weekIds] as const,
   otherGroups: (classId: string, weekIds: string[]) => ['class', classId, 'other-groups', ...weekIds] as const,
   lessonPlan: (classId: string, weekday: number) => ['class', classId, 'lesson-plan', weekday] as const,
@@ -129,7 +132,7 @@ export function useClassWeek(weekId: string | undefined, previousId: string | un
   const students = useStudents()
   const ids = [weekId, previousId].filter(Boolean) as string[]
   // Colors and explicit absences come together; a status counts only the colors.
-  const saved = useQuery({ queryKey: keys.marks(id, ids), queryFn: async () => api.splitMarks(await api.fetchSavedMarks(id, ids)), enabled: ids.length > 0 })
+  const saved = useQuery({ queryKey: keys.savedMarks(id, ids), queryFn: async () => api.splitMarks(await api.fetchSavedMarks(id, ids)), enabled: ids.length > 0 })
   const marks = { ...saved, data: saved.data?.marks }
   const roster = useQuery({ queryKey: keys.roster(id, ids), queryFn: () => api.fetchRoster(id, ids), enabled: ids.length > 0 })
   const groups = useQuery({ queryKey: keys.otherGroups(id, ids), queryFn: () => api.fetchOtherGroups(id, ids), enabled: ids.length > 0 })
