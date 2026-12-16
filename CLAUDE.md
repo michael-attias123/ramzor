@@ -27,3 +27,4 @@ Traffic-light weekly behavior app for homeroom teachers. Hebrew, RTL, phone-firs
 - Design work: the impeccable skill (`.claude/skills/impeccable`); read `reference/craft-floor.md` before UI edits; run `npx impeccable detect web/src`.
 - Checks before pushing: the web checks above (with `pnpm smoke`) and `./scripts/db-test.sh`.
 - A new page or tab gets a step in `web/scripts/smoke.mjs`, in the order a teacher would reach it.
+- New features: `/feature` (`.claude/skills/feature/`) runs the agents in `.claude/agents/` (spec, import, db, ui, review, ship); production bugs: the `incident` agent. See `docs/workflow.md`.
