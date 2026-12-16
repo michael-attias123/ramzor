@@ -64,12 +64,15 @@ export const classQueries = {
     queryOptions({ queryKey: [...of(classId), 'latest-batch'], queryFn: () => api.fetchLatestBatch(classId) }),
 }
 
-/** The signed-in user's own: their classes and whether they manage. */
+/** The signed-in user's own: their classes and what they may do. */
 export const accountQueries = {
   /** Every user's classes, for invalidating after a manager changes them. */
   allClasses: ['my-classes'] as const,
+  /** Every user's access, for invalidating after a manager changes a role or a class. */
+  allAccess: ['my-access'] as const,
   classes: (userId: string | undefined, enabled: boolean) =>
     queryOptions({ queryKey: ['my-classes', userId], queryFn: api.fetchMyClasses, enabled }),
-  isAdmin: (userId: string | undefined, enabled: boolean) =>
-    queryOptions({ queryKey: ['is-admin', userId], queryFn: api.fetchIsAdmin, enabled }),
+  /** Their school role, whether they manage, and the classes they teach (my_access). */
+  access: (userId: string | undefined, enabled: boolean) =>
+    queryOptions({ queryKey: ['my-access', userId], queryFn: api.fetchAccess, enabled }),
 }

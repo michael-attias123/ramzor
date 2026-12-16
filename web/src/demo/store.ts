@@ -30,6 +30,7 @@ export function write(key: string, value: string | null) {
 
 /** Tables and columns added since a copy was saved, as a migration would. */
 function normalize(db: Db): Db {
+  db.school_roles ??= []
   db.mark_batches ??= []
   db.mark_batch_rows ??= []
   // Marks have a numeric id (the upload review and undo name rows by it) and a source.

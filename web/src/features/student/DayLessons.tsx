@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Color } from '@/import/types'
 import { countMarks, emptyCounts, statusOf } from '@/lib/status'
-import { STATUS_WORD } from '@/components/ui/StatusBadge'
+import { STATUS_WORD, StatusBadge } from '@/components/ui/StatusBadge'
 import { ErrorNote } from '@/components/ui/Section'
 import { colorIn, slotKey, useDayColors, useDayRule, usePendingMarks, useSetDayColor, useSetMark } from '@/features/class/hooks'
 import { DayColorBadge } from '@/features/marks/DayColorBadge'
@@ -23,7 +23,7 @@ const SAVE_FAILED = 'השינוי לא נשמר. בדקו את החיבור ונ
  * sets it; choosing it again clears it. Saved at once. A lesson the class had
  * with no mark for the student says "חיסור".
  */
-export function DayLessons({ weekId, studentId, studentName, day, marks, canMark, absent = [], absentRows = [] }: {
+export function DayLessons({ weekId, studentId, studentName, day, marks, canMark, readOnly = false, absent = [], absentRows = [] }: {
   weekId: string
   studentId: string
   studentName: string
@@ -31,6 +31,8 @@ export function DayLessons({ weekId, studentId, studentName, day, marks, canMark
   marks: Mark[]
   /** False for a day still ahead. */
   canMark: boolean
+  /** A school role on a class they don't teach: the day is shown, nothing can be changed. */
+  readOnly?: boolean
   /** Lessons the class had that day with no mark for this student, or an explicit absence (lib/absence.ts). */
   absent?: number[]
   /** This student's explicit absences that day (the event-detail export), with their details. */
@@ -90,14 +92,22 @@ export function DayLessons({ weekId, studentId, studentName, day, marks, canMark
               <span className="font-medium text-ink-2">חיסור כל היום</span>
             )}
           </div>
-          <p className="text-[0.95rem] text-ink-2">
-            {own
-              ? `נקבע ידנית. ${auto ? `לפי הסימונים הוא היה ${STATUS_WORD[auto]}.` : 'בלי בחירה ידנית אין צבע, כי זה יום של חיסור.'} בחירה נוספת באותו צבע מחזירה לחישוב האוטומטי.`
-              : auto
-                ? 'נקבע אוטומטית לפי הסימונים והכללים בניהול כיתה. אפשר לבחור צבע אחר:'
-                : 'אין סימונים ביום הזה, ולכן אין צבע יום. אפשר לבחור צבע בכל זאת:'}
-          </p>
-          <MarkButtons value={own} onChange={saveDay} label={`צבע היום של ${studentName}`} className="sm:max-w-80" />
+          {readOnly ? (
+            <p className="text-[0.95rem] text-ink-2">
+              {own ? 'נקבע ידנית על ידי המורים של הכיתה.' : auto ? 'נקבע אוטומטית לפי הסימונים והכללים של הכיתה.' : 'אין סימונים ביום הזה, ולכן אין צבע יום.'}
+            </p>
+          ) : (
+            <>
+            <p className="text-[0.95rem] text-ink-2">
+              {own
+                ? `נקבע ידנית. ${auto ? `לפי הסימונים הוא היה ${STATUS_WORD[auto]}.` : 'בלי בחירה ידנית אין צבע, כי זה יום של חיסור.'} בחירה נוספת באותו צבע מחזירה לחישוב האוטומטי.`
+                : auto
+                  ? 'נקבע אוטומטית לפי הסימונים והכללים בניהול כיתה. אפשר לבחור צבע אחר:'
+                  : 'אין סימונים ביום הזה, ולכן אין צבע יום. אפשר לבחור צבע בכל זאת:'}
+            </p>
+            <MarkButtons value={own} onChange={saveDay} label={`צבע היום של ${studentName}`} className="sm:max-w-80" />
+            </>
+          )}
         </div>
       )}
       <ul className="flex flex-col">
@@ -110,7 +120,9 @@ export function DayLessons({ weekId, studentId, studentName, day, marks, canMark
                 </span>
                 {missed(l) && <span className="text-[0.85rem] font-normal text-ink-2">חיסור</span>}
               </span>
-              {canMark ? (
+              {canMark && readOnly ? (
+                valueOf(l) ? <StatusBadge status={valueOf(l)!} /> : <span className="text-ink-3">אין סימון</span>
+              ) : canMark ? (
                 <MarkButtons
                   value={valueOf(l)}
                   onChange={(c) => save(l, c)}

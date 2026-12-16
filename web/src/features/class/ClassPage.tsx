@@ -26,6 +26,7 @@ const collator = new Intl.Collator('he')
 const uploadedOn = { format: (d: Date) => dayMonth(toISO(d)) }
 
 export function ClassPage() {
+  const cls = useClass()
   const { weeks, slots, span, week, previous, index, select } = useSelectedWeek({ thisWeek: true })
   const { rows, weekMarks, weekAbsent, missed, previousCounts, loading, error } = useClassWeek(week?.id, week ? previous?.id : undefined)
   const { view, setView, day, setDay } = useView(week?.starts_on, weekMarks.map((m) => m.day))
@@ -38,12 +39,12 @@ export function ClassPage() {
 
   if (weeks.isPending) return <p className="text-ink-2">טוען…</p>
   if (weeks.error) return <ErrorNote>לא הצלחנו לטעון את השבועות. בדקו את החיבור ונסו לרענן.</ErrorNote>
-  if (!span) return <FirstRun />
+  if (!span) return <FirstRun canEdit={cls.canEdit} />
   if (!week) {
     return (
       <div className="flex flex-col gap-5">
         <WeekSwitcher list={slots} index={index} onSelect={select} />
-        <EmptyWeek />
+        <EmptyWeek canEdit={cls.canEdit} />
       </div>
     )
   }
@@ -86,7 +87,7 @@ export function ClassPage() {
             marked={new Set([...weekMarks, ...weekAbsent].flatMap((m) => (m.day ? [m.day] : [])))}
           />
           <div className="flex flex-wrap gap-2">
-            {day <= todayISO() && (
+            {cls.canEdit && day <= todayISO() && (
               <Link to={`/mark?day=${day}`} className={LINK_BUTTON}>
                 <PencilLine size={18} aria-hidden />
                 סימון שיעור
@@ -96,7 +97,7 @@ export function ClassPage() {
               <Table2 size={18} aria-hidden />
               דוח יומי להורדה
             </Link>
-            {dayRows.length > 0 && (
+            {cls.canEdit && dayRows.length > 0 && (
               <button
                 type="button"
                 onClick={() => setDeleting(true)}
@@ -351,7 +352,14 @@ function AbsenceChip({ label, spoken, order = 0 }: { label: ReactNode; spoken: s
 }
 
 /** This week before anything was saved for it: the two ways to fill it. */
-function EmptyWeek() {
+function EmptyWeek({ canEdit }: { canEdit: boolean }) {
+  if (!canEdit) {
+    return (
+      <p className="rounded-xl border border-dashed border-line bg-surface px-6 py-10 text-center text-ink-2">
+        עוד אין סימונים לשבוע הזה. כשהמורים של הכיתה יסמנו או יעלו את הקבצים, הם יופיעו כאן.
+      </p>
+    )
+  }
   return (
     <div className="flex flex-col items-center gap-4 rounded-xl border border-dashed border-line bg-surface px-6 py-10 text-center">
       <p className="max-w-sm text-ink-2">
@@ -371,7 +379,14 @@ function EmptyWeek() {
   )
 }
 
-function FirstRun() {
+function FirstRun({ canEdit }: { canEdit: boolean }) {
+  if (!canEdit) {
+    return (
+      <p className="mx-auto mt-6 max-w-md rounded-xl border border-dashed border-line bg-surface px-6 py-10 text-center text-ink-2">
+        עוד לא הועלה אף שבוע לכיתה הזו. כשהמורים של הכיתה יעלו את הקבצים, הנתונים יופיעו כאן.
+      </p>
+    )
+  }
   return (
     <div className="mx-auto mt-6 flex max-w-md flex-col items-center gap-4 rounded-xl border border-line bg-surface px-6 py-10 text-center shadow-[0_1px_2px_rgb(16_24_40/0.05)]">
       <span className="flex size-16 items-center justify-center rounded-full bg-action/10 text-action">
