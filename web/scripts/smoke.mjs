@@ -64,7 +64,11 @@ try {
   await step('a new visit: day report first', async () => {
     await page.reload()
     await page.getByRole('heading', { level: 1 }).waitFor()
-    await tab('דוח יומי')
+    await tab('דוחות')
+  })
+  await step('weekly report', async () => {
+    await page.getByRole('button', { name: 'שבועי' }).click()
+    await page.getByRole('heading', { name: 'כל הכיתה, כל השבוע' }).waitFor()
   })
   await step('mark after the report (the old crash)', () => tab('סימון'))
   await step('manage', () => tab('ניהול כיתה'))

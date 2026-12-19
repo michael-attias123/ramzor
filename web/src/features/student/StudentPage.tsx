@@ -14,6 +14,8 @@ import { ViewToggle } from '@/features/marks/ViewToggle'
 import { DayLessons } from './DayLessons'
 import { StudentStats } from './StudentStats'
 import { ShareDayButton } from '@/features/share/ShareDayButton'
+import { ShareWeekButton, WeekPdfButton } from '@/features/share/ShareWeekButton'
+import { studentWeekCard } from '@/lib/weekReport'
 import { dayCard } from '@/lib/dayCard'
 import { useClass } from '@/app/ClassContext'
 import type { MarkRow } from '@/features/class/api'
@@ -23,14 +25,15 @@ import { WeekStrip } from './WeekStrip'
 export function StudentPage() {
   const { studentId = '' } = useParams()
   const cls = useClass()
-  const { list, week, select, weeks } = useSelectedWeek()
+  const { list, week, previous, select, weeks } = useSelectedWeek()
   const students = useStudents()
   const history = useStudentHistory(studentId)
   const thresholds = useThresholds()
   const { search } = useLocation()
   const ownMarks = history.data?.marks.filter((m) => m.week_id === week?.id) ?? []
   const { view, setView, day, setDay } = useView(week?.starts_on, ownMarks.map((m) => m.day))
-  const { weekMarks, weekAbsent, missed } = useClassWeek(week?.id, undefined)
+  // With last week, for the change shown in the shared week.
+  const { rows, weekMarks, weekAbsent, missed } = useClassWeek(week?.id, previous?.id)
   const absenceHistory = useStudentAbsences(studentId)
   const dayRule = useDayRule()
   const { manual } = useDayColors(week?.id)
@@ -66,6 +69,11 @@ export function StudentPage() {
   const missedStats = (absenceHistory.data ?? []).map((a) => ({ date: a.day, lessons: a.lessons }))
   // Absences need the class list: someone not in the class that week missed nothing.
   const absentOn = (d: string) => (inWeek ? missed.on(student.id, d) : [])
+  // The student's week as it is shared or downloaded (lib/weekReport.ts).
+  const weekRow = inWeek ? rows.find((r) => r.id === student.id) : undefined
+  const weekCardNow = weekRow
+    ? studentWeekCard({ className: cls.name, startsOn: week.starts_on, student: weekRow, marks: weekMarks, absent: weekAbsent, missed, colorOf })
+    : null
   const strip = list.slice(0, 8).reverse().map((w) => ({ startsOn: w.starts_on, status: statusIn(w.id) }))
 
   return (
@@ -115,6 +123,12 @@ export function StudentPage() {
       ) : (
         inWeek && (
           <Section title="הסימונים של השבוע" description="לפי יום ושיעור. בעמודת הסיכום הצבע של כל יום. אפשר לבחור אילו צבעים להציג.">
+            {weekCardNow && (
+              <div className="mb-4 flex flex-wrap gap-2">
+                <ShareWeekButton card={weekCardNow} />
+                <WeekPdfButton card={weekCardNow} />
+              </div>
+            )}
             <WeekGrid startsOn={week.starts_on} marks={thisWeek} dayColorOf={(d) => colorOf(student.id, d)} absentOn={absentOn} />
           </Section>
         )

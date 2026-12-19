@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { FileDown, FileText, UserX } from 'lucide-react'
 import type { Color } from '@/import/types'
 import { buildDayReport, type DayReport } from '@/lib/report'
@@ -14,18 +14,36 @@ import { useClassWeek, useDayColors, useDayRule, useSelectedWeek, useView } from
 import { WeekSwitcher } from '@/features/class/WeekSwitcher'
 import { DayColorBadge } from '@/features/marks/DayColorBadge'
 import { DayTabs } from '@/features/marks/DayTabs'
+import { ViewToggle } from '@/features/marks/ViewToggle'
+import { buildWeekReport, studentWeekCard } from '@/lib/weekReport'
+import { WeekReport } from './WeekReport'
 
 const TINT: Record<Color, string> = { red: 'bg-red-tint', yellow: 'bg-yellow-tint', green: 'bg-green-tint' }
 const TEXT: Record<Color, string> = { red: 'text-red-text', yellow: 'text-yellow-text', green: 'text-green-text' }
 
 /**
- * The whole class on one day: a row per student with the mark in each lesson
- * and the day's color, then a total per color. Downloads as PDF or Word.
+ * Reports, daily or weekly (?report=week). Daily: the whole class on one day,
+ * a row per student with the mark in each lesson and the day's color, then a
+ * total per color. Weekly: the whole class over the week (WeekReport.tsx).
+ * Both download as PDF or Word.
  */
 export function ReportPage() {
   const cls = useClass()
-  const { weeks, slots, week, index, select } = useSelectedWeek()
-  const { rows, weekMarks, weekAbsent, otherGroups, loading, error } = useClassWeek(week?.id, undefined)
+  const [params, setParams] = useSearchParams()
+  const weekly = params.get('report') === 'week'
+  const setKind = (kind: 'week' | 'day') =>
+    setParams(
+      (p) => {
+        const next = new URLSearchParams(p)
+        if (kind === 'week') next.set('report', 'week')
+        else next.delete('report')
+        return next
+      },
+      { replace: true },
+    )
+  const { weeks, slots, week, previous, index, select } = useSelectedWeek()
+  // With last week, for the weekly report's change column.
+  const { rows, weekMarks, weekAbsent, otherGroups, missed, loading, error } = useClassWeek(week?.id, previous?.id)
   const { day, setDay } = useView(week?.starts_on, weekMarks.map((m) => m.day))
   const rule = useDayRule()
   const { manual } = useDayColors(week?.id)
@@ -48,6 +66,7 @@ export function ReportPage() {
     )
   }
 
+  const colorOf = dayColorsOf(weekMarks, rule, manual)
   const report = buildDayReport({
     className: cls.name,
     day,
@@ -55,7 +74,7 @@ export function ReportPage() {
     marks: weekMarks,
     otherGroups,
     absent: weekAbsent,
-    colorOf: dayColorsOf(weekMarks, rule, manual),
+    colorOf,
   })
   const marked = report.totals.some((t) => t.marks > 0) || report.rows.some((r) => r.day?.manual)
 
@@ -74,36 +93,54 @@ export function ReportPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <WeekSwitcher list={slots} index={index} onSelect={select} subtitle={<>דוח יומי לכל הכיתה</>} />
-      <DayTabs startsOn={week.starts_on} value={day} onChange={setDay} marked={new Set(weekMarks.flatMap((m) => (m.day ? [m.day] : [])))} />
-
-      {error ? (
-        <ErrorNote>לא הצלחנו לטעון את נתוני השבוע. נסו לרענן את הדף.</ErrorNote>
-      ) : loading ? (
-        <p className="text-ink-2">טוען…</p>
+      <WeekSwitcher list={slots} index={index} onSelect={select} subtitle={<>{weekly ? 'דוח שבועי' : 'דוח יומי'} לכל הכיתה</>} />
+      <ViewToggle value={weekly ? 'week' : 'day'} onChange={setKind} />
+      {weekly ? (
+        error ? (
+          <ErrorNote>לא הצלחנו לטעון את נתוני השבוע. נסו לרענן את הדף.</ErrorNote>
+        ) : loading ? (
+          <p className="text-ink-2">טוען…</p>
+        ) : (
+          <WeekReport
+            report={buildWeekReport({ className: cls.name, startsOn: week.starts_on, students: rows, marks: weekMarks, absent: weekAbsent, colorOf })}
+            cardOf={(id) =>
+              studentWeekCard({ className: cls.name, startsOn: week.starts_on, student: rows.find((r) => r.id === id)!, marks: weekMarks, absent: weekAbsent, missed, colorOf })
+            }
+          />
+        )
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-xl font-semibold">
-              יום {dayName(day)} <span className="num">{dayMonth(day)}</span>
-            </h2>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" disabled={!!busy || !rows.length} onClick={() => save('pdf')}>
-                <FileDown size={18} aria-hidden />
-                {busy === 'pdf' ? 'מכינים…' : 'הורדה כ־PDF'}
-              </Button>
-              <Button variant="secondary" disabled={!!busy || !rows.length} onClick={() => save('docx')}>
-                <FileText size={18} aria-hidden />
-                {busy === 'docx' ? 'מכינים…' : 'הורדה כ־Word'}
-              </Button>
-            </div>
-          </div>
-          {failed && <ErrorNote>הקובץ לא נוצר. נסו שוב, ואם זה חוזר נסו בדפדפן אחר.</ErrorNote>}
-          {!marked && <p className="text-ink-2">אין סימונים ביום הזה, אז אין לו גם צבע יום.</p>}
-          <ReportTable report={report} />
-          <p className="text-[0.95rem] text-ink-2">
-            צבע היום נקבע לפי הסימונים והכללים בניהול כיתה. יד ליד הצבע: המורה קבע אותו בדף התלמיד. חיסור: שיעור שהתקיים בכיתה בלי סימון לתלמיד, והוא לא משנה את הצבע. הקבצים נוצרים במכשיר הזה ולא נשלחים לשום מקום.
-          </p>
+          <DayTabs startsOn={week.starts_on} value={day} onChange={setDay} marked={new Set(weekMarks.flatMap((m) => (m.day ? [m.day] : [])))} />
+
+          {error ? (
+            <ErrorNote>לא הצלחנו לטעון את נתוני השבוע. נסו לרענן את הדף.</ErrorNote>
+          ) : loading ? (
+            <p className="text-ink-2">טוען…</p>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-xl font-semibold">
+                  יום {dayName(day)} <span className="num">{dayMonth(day)}</span>
+                </h2>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="secondary" disabled={!!busy || !rows.length} onClick={() => save('pdf')}>
+                    <FileDown size={18} aria-hidden />
+                    {busy === 'pdf' ? 'מכינים…' : 'הורדה כ־PDF'}
+                  </Button>
+                  <Button variant="secondary" disabled={!!busy || !rows.length} onClick={() => save('docx')}>
+                    <FileText size={18} aria-hidden />
+                    {busy === 'docx' ? 'מכינים…' : 'הורדה כ־Word'}
+                  </Button>
+                </div>
+              </div>
+              {failed && <ErrorNote>הקובץ לא נוצר. נסו שוב, ואם זה חוזר נסו בדפדפן אחר.</ErrorNote>}
+              {!marked && <p className="text-ink-2">אין סימונים ביום הזה, אז אין לו גם צבע יום.</p>}
+              <ReportTable report={report} />
+              <p className="max-w-[54ch] text-[0.95rem] text-ink-2">
+                צבע היום נקבע לפי הסימונים והכללים בניהול כיתה. יד ליד הצבע: המורה קבע אותו בדף התלמיד. חיסור: שיעור שהתקיים בכיתה בלי סימון לתלמיד, והוא לא משנה את הצבע. הקבצים נוצרים במכשיר הזה ולא נשלחים לשום מקום.
+              </p>
+            </>
+          )}
         </>
       )}
     </div>
