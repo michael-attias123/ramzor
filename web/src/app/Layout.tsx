@@ -101,7 +101,7 @@ export function Layout() {
             <nav aria-label="ראשי" className="-mb-px flex gap-1">
               <Tab to="/">הכיתה</Tab>
               {cls.canEdit && <Tab to="/mark">סימון</Tab>}
-              <Tab to="/report">דוח יומי</Tab>
+              <Tab to="/report">דוחות</Tab>
               {cls.canEdit && <Tab to="/manage">ניהול כיתה</Tab>}
             </nav>
           ) : (

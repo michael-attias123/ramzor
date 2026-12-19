@@ -351,7 +351,7 @@ Three equal cards, one per status, that are also the list's filter. Each is tint
 
 ### Navigation
 - **App bar:** white with a hairline bottom border; the traffic-light mark, the wordmark "רמזור" (title type), a hairline divider and the class name in slate. With more than one class, the name is a select (hairline border, chevron at its end). A manager gets "משתמשים" at the bar's far end, icon only on a phone, blue tint when open.
-- **Tabs:** four tabs (הכיתה, סימון, דוח יומי, ניהול כיתה), 48px tall, 12px side padding on a phone and 16px from sm up, weight 500. Inactive tabs are slate and gain a sunken-gray fill on hover. The active tab is blue with a 3px blue underline sitting on the bar's bottom border, in the manner of Google Classroom. A student's page counts as part of הכיתה.
+- **Tabs:** four tabs (הכיתה, סימון, דוחות, ניהול כיתה), 48px tall, 12px side padding on a phone and 16px from sm up, weight 500. Inactive tabs are slate and gain a sunken-gray fill on hover. The active tab is blue with a 3px blue underline sitting on the bar's bottom border, in the manner of Google Classroom. A student's page counts as part of הכיתה.
 - **Week switcher:** the page title with two 44px round arrow buttons (white, hairline border) at its end; an unavailable direction fades to 35%. On a phone the title steps down to 1.375rem so it stays on one line.
 - **View switch:** "שבועי / יומי" as a two-part segmented control on a sunken-gray track; the chosen part is a white chip with a soft shadow. Full width on a phone, 256px from sm up.
 - **Day tabs:** the week's seven days in one row of equal buttons (letter over date), at least 56px tall; the chosen day takes the blue tint with a blue ring, a day with marks carries a small slate dot, and days still ahead are disabled where marking is involved.
@@ -373,6 +373,11 @@ A 44px share icon (slate, blue on hover) at the end of each row of the daily cla
 
 ### Day Report
 A table card: the student column is sticky at the start edge, the lessons scroll inside the card on a phone, each marked lesson is a tinted cell with its shape, and the day color column holds pills. Totals per color sit in a footer, each row headed by its tinted label. Downloads are secondary buttons above the table. The PDF uses the light tokens on white whatever the theme.
+
+### Weekly Report
+The reports tab ("דוחות") opens with the same יומי/שבועי switch as the class view. The weekly table is the day report's card: the student column sticky, then a column per day (the day letter over its date) holding the day color as a tinted cell with its shape (a small hand when set by hand), the three count columns headed by their shapes and words, absences, the week's status pill, the change ("השתפר" in green-text with an up arrow, "ירד" in red-text with a down arrow, a quiet dash otherwise), and a 44px share icon. The footer: a tinted row per color (students with that day color per day, then the marks and the students in that status) and a sunken absences row. Downloads are secondary buttons above it.
+
+A student's week (image and PDF) is drawn like the shared day: class line, name with the week's status pill, the week, the summary line; then a row per day with something in it (day letter and date, the lesson chips, the day color pill at the end), a "כל השבוע" row for no-day marks, the notes, and a small key. Date ranges in drawn text are isolated left to right (U+2066…U+2069).
 
 ### Student Statistics
 Range presets (2×2 on a phone, one row from sm up) and the color choice sit above everything they scope. The share is the one hero figure (3rem, semibold), with the counts and the other two colors' shares in caption text beside their shapes. The line chart is one series: a 2px line in the chosen color (yellow uses its own amber line token so the line keeps 3:1 on white), a 10% wash under it, hairline grid at 0, 50 and 100%, the newest value labelled at its end dot. Time runs right to left like the week strip. A period with no marked lesson breaks the line. Hover or arrow keys move a crosshair with a tooltip (value first, then the period and counts); a "הצגה כטבלה" disclosure holds the same numbers.

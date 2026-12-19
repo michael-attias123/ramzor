@@ -71,10 +71,10 @@ export async function dayImage(card: DayCard): Promise<File> {
  */
 export type ShareResult = 'shared' | 'downloaded' | 'cancelled' | 'needs-tap'
 
-export async function shareImage(card: DayCard, file: File): Promise<ShareResult> {
+export async function shareImage(text: string, file: File): Promise<ShareResult> {
   if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
     try {
-      await navigator.share({ files: [file], text: card.text })
+      await navigator.share({ files: [file], text })
       return 'shared'
     } catch (err) {
       const name = (err as { name?: string }).name

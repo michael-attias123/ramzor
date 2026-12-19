@@ -18,6 +18,8 @@ import { ViewToggle } from '@/features/marks/ViewToggle'
 import { SummaryCards } from './SummaryCards'
 import { WeekSwitcher } from './WeekSwitcher'
 import { ShareDayButton } from '@/features/share/ShareDayButton'
+import { ShareWeekButton } from '@/features/share/ShareWeekButton'
+import { studentWeekCard, type WeekCard } from '@/lib/weekReport'
 import { dayCard } from '@/lib/dayCard'
 import { useClass } from '@/app/ClassContext'
 import { DeleteDaySheet } from './DeleteDaySheet'
@@ -184,7 +186,12 @@ export function ClassPage() {
                         search={search}
                       />
                     ) : (
-                      <StudentRow key={r.id} row={r} search={search} />
+                      <StudentRow
+                        key={r.id}
+                        row={r}
+                        search={search}
+                        card={studentWeekCard({ className: cls.name, startsOn: week.starts_on, student: r, marks: weekMarks, absent: weekAbsent, missed, colorOf })}
+                      />
                     ),
                   )}
                 </ul>
@@ -235,12 +242,12 @@ function CountCell({ n, status }: { n: number; status: Status }) {
   )
 }
 
-function StudentRow({ row, search }: { row: StudentWeek; search: string }) {
+function StudentRow({ row, search, card }: { row: StudentWeek; search: string; card: WeekCard }) {
   return (
-    <li className="border-b border-line last:border-b-0">
+    <li className="flex items-center border-b border-line last:border-b-0">
       <Link
         to={`/student/${row.id}${search}`}
-        className="flex min-h-16 items-center gap-3 px-4 py-3 hover:bg-sunk focus-visible:-outline-offset-3"
+        className="flex min-h-16 min-w-0 flex-1 items-center gap-3 py-3 ps-4 pe-2 hover:bg-sunk focus-visible:-outline-offset-3"
       >
         <span className="min-w-0 flex-1">
           <span className="block truncate text-lg font-medium" title={row.name}>{row.name}</span>
@@ -264,6 +271,8 @@ function StudentRow({ row, search }: { row: StudentWeek; search: string }) {
           <StatusBadge status={row.status} />
         </span>
       </Link>
+      {/* Outside the link: sharing the student's week, for WhatsApp. */}
+      <ShareWeekButton icon className="me-1.5" card={card} />
     </li>
   )
 }
